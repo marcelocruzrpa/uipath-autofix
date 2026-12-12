@@ -41,7 +41,7 @@ fi
 # flow are validated as a whole, the others file by file.
 targets() {
   case "$1" in
-    bpmn) (cd "$2" && compgen -G '*.bpmn') ;;
+    bpmn) (cd "$2" && compgen -G '*.bpmn' | LC_ALL=C sort) ;;
     case) (cd "$2" && compgen -G 'caseplan.case' || compgen -G 'caseplan.json') ;;
     api)  (cd "$2" && node -e 'const f = JSON.parse(require("fs").readFileSync("project.uiproj", "utf8").replace(/^\uFEFF/, "")).MainFile; console.log(f || "Workflow.json")') ;;
     *)    echo . ;;
