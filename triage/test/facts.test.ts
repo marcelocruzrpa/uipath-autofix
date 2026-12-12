@@ -118,6 +118,15 @@ describe("failing activity lookup", () => {
 });
 
 describe("facts", () => {
+  it("takes an agent or a flow for a UiPath project, and an empty repo for none", () => {
+    const found = (...files: string[]) => {
+      const dir = mkdtempSync(join(tmpdir(), "triage-repo-"));
+      for (const f of files) writeFileSync(join(dir, f), "{}");
+      return scanRepo(dir).project_found;
+    };
+    expect([found("agent.json"), found("project.uiproj"), found("project.json"), found("README.md")]).toEqual([true, true, true, false]);
+  });
+
   it("counts earlier occurrences of the same error in 24h, excluding the current job", () => {
     const row = (Key: string, Info: string, CreationTime: string) => ({ Key, State: "Faulted", Info, CreationTime, ProcessName: "P" });
     const ev = evidenceFromRaw({

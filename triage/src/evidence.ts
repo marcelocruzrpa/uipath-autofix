@@ -171,6 +171,8 @@ export function loadEvidence(dir: string): Evidence {
 }
 
 const SKIP_DIRS = new Set([".git", ".local", ".autofix", "node_modules", ".objects", ".settings", ".tmh", ".entities"]);
+/** Any of these makes a folder a UiPath project. scripts/projects.mjs decides which kinds a fix is possible for. */
+const PROJECT_FILES = new Set(["project.json", "project.uiproj", "agent.json"]);
 const MAX_WORKFLOW_FILES = 2000;
 const MAX_XAML_BYTES = 4_000_000;
 const MAX_ACTIVITY_NAMES = 20_000;
@@ -195,7 +197,7 @@ export function scanRepo(projectDir: string | undefined): RepoFacts {
   if (!projectDir || !existsSync(projectDir)) return { project_found: false, workflow_files: [] };
   const out: string[] = [];
   const activities = new Map<string, Set<string>>();
-  let projectJson = false;
+  let projectFound = false;
   const indexActivities = (full: string, rel: string, size: number) => {
     if (size > MAX_XAML_BYTES) return;
     let content: string;
@@ -228,7 +230,7 @@ export function scanRepo(projectDir: string | undefined): RepoFacts {
         continue;
       }
       if (st.isDirectory()) walk(full, r, depth + 1);
-      else if (name === "project.json") projectJson = true;
+      else if (PROJECT_FILES.has(name)) projectFound = true;
       else if (/\.(xaml|cs)$/i.test(name)) {
         out.push(r);
         if (/\.xaml$/i.test(name)) indexActivities(full, r, st.size);
@@ -237,7 +239,7 @@ export function scanRepo(projectDir: string | undefined): RepoFacts {
   };
   walk(projectDir, "", 0);
   return {
-    project_found: projectJson,
+    project_found: projectFound,
     workflow_files: out.sort(),
     activities: Object.fromEntries([...activities].map(([name, files]) => [name, [...files].sort()])),
   };

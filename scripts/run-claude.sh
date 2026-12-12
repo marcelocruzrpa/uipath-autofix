@@ -70,6 +70,9 @@ case "$PHASE" in
   *) echo "unknown phase: $PHASE"; exit 2 ;;
 esac
 
+# One text for all phases, so the diagnosis proposes only what the fix phase can do.
+PROJECT_RULES="$(cat "$TOOLKIT_DIR/prompts/project-rules.md")"
+export PROJECT_RULES
 PROMPT="$(node "$TOOLKIT_DIR/scripts/render-prompt.mjs" "$TOOLKIT_DIR/prompts/$PHASE.md")"
 
 # --setting-sources user: the skills plugin is enabled in the runner's user settings. The

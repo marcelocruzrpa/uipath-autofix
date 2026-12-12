@@ -1,14 +1,15 @@
-# Build the fixed UiPath project on Windows. Internal: called by uipath-autofix.yml.
+# Run UiPath's own check on the fixed project. Internal: called by uipath-autofix.yml.
 #
-# A separate job because a Windows project only builds on Windows, and because it compiles
-# code the model wrote: it has no write token and no Claude key.
-name: UiPath autofix, Studio check
+# A separate job because an RPA project only builds on Windows, and because it handles code the
+# model wrote: it has no write token and no Claude key.
+name: UiPath autofix, project check
 
 on:
   workflow_call:
     inputs:
       artifact: { type: string, required: true, description: "Artifact that holds fix.patch" }
       report: { type: string, required: true, description: "Name of the artifact to upload the report as" }
+      windows: { type: boolean, required: true, description: "An RPA project was changed. On Linux, studio-check.sh refuses those" }
       toolkit_repository: { type: string, required: true }
       toolkit_ref: { type: string, required: true }
       protected_paths: { type: string, default: "" }
@@ -27,8 +28,8 @@ permissions: {}
 
 jobs:
   studio:
-    name: Analyze and pack
-    runs-on: windows-latest
+    name: ${{ inputs.windows && 'Build' || 'Validate' }}
+    runs-on: ${{ inputs.windows && 'windows-latest' || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -68,6 +69,7 @@ jobs:
         with: { name: "${{ inputs.artifact }}", path: fix-in }
 
       - name: Cache NuGet packages
+        if: inputs.windows
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
@@ -76,7 +78,7 @@ jobs:
 
       - name: Install UiPath CLI
         run: bash toolkit/scripts/install-tools.sh
-        env: { WITH_CLAUDE: "false", WITH_RPA: "true" }
+        env: { WITH_CLAUDE: "false", WITH_VALIDATORS: "true", WITH_RPA: "${{ inputs.windows }}" }
 
       # Only for packages that live in the tenant's own feeds. Public packages need no login.
       - name: Log in to UiPath (read-only External Application)
@@ -88,7 +90,7 @@ jobs:
           UIPATH_TENANT: ${{ inputs.uipath_tenant }}
           UIPATH_AUTHORITY: ${{ inputs.uipath_authority }}
 
-      - name: Analyze and pack the fixed project
+      - name: Check the fixed project
         id: check
         working-directory: project
         run: |

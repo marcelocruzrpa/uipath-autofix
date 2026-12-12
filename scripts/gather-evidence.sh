@@ -5,6 +5,7 @@
 #          LOG_TAIL, TRIAGE_NOTES (optional, from the flow)
 #          UIPATH_ACCESS=false when there is no UiPath login to read with
 #          QUEUE_EVIDENCE=true to add the queue items the job was working on
+#          PROJECT_DIR, the checkout: agents and flows get their trace and incidents captured too
 #
 # Files are verbatim `--output json` captures named after the command, which is the
 # layout the uipath-troubleshoot skill reuses instead of re-fetching. 7 API calls per
@@ -133,6 +134,17 @@ if [[ "${QUEUE_EVIDENCE:-false}" == "true" && -n "$FOLDER_KEY" ]]; then
     cap "queue-candidates-$status" or queue-items list --folder-key "$FOLDER_KEY" --status "$status" --limit 50 --sort-by "Id desc"
   done
   node "$HERE/queue-evidence.mjs" "$OUT" || { rm -f "$OUT"/queue-candidates-*; echo "::warning::queue evidence failed"; }
+fi
+
+# Robot logs say little about an agent or a flow. What happened is in the trace, and for a
+# Maestro flow in its incidents; the instance has the job's key.
+kinds="$(node "$HERE/projects.mjs" --all "${PROJECT_DIR:-.}" | cut -f1)"
+if grep -qE '^(agent|inline-agent|flow)$' <<< "$kinds"; then
+  FOLDER=(); if [[ -n "$FOLDER_KEY" ]]; then FOLDER=(--folder-key "$FOLDER_KEY"); fi
+  cap traces-spans traces spans get --job-key "$JOB_KEY" "${FOLDER[@]}"
+  if grep -q '^flow$' <<< "$kinds" && [[ -n "$FOLDER_KEY" ]]; then
+    cap flow-incidents maestro flow instances incidents "$JOB_KEY" --folder-key "$FOLDER_KEY"
+  fi
 fi
 
 finish

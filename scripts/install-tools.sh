@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Install the pinned UiPath CLI and (optionally) Claude Code + the UiPath skills plugin.
 #   WITH_CLAUDE=true|false   (default true)
-#   WITH_RPA=true|false      (default false) the Studio commands, for the Windows check
+#   WITH_RPA=true|false      (default false) the Studio commands, to build RPA projects on Windows
+#   WITH_VALIDATORS=true|false (default false) the agent and Maestro commands, to validate those projects
 #   UIPATH_CLI_VERSION, UIPATH_TOOLS_VERSION, UIPATH_RPA_TOOL_VERSION, CLAUDE_CODE_VERSION  (pins; bump deliberately)
 #
 # An npm version pin alone does not hold for uip: the CLI updates itself and its tools on
@@ -17,10 +18,9 @@ UIPATH_RPA_TOOL_VERSION="${UIPATH_RPA_TOOL_VERSION:-1.207.3}"   # released on it
 CLAUDE_CODE_VERSION="${CLAUDE_CODE_VERSION:-2.1.330}"
 WITH_CLAUDE="${WITH_CLAUDE:-true}"
 
-# The Orchestrator tool is what gather-evidence.sh and the diagnosis use. The traces tool
-# backs the one other command family the diagnose phase may run.
-TOOLS=("orchestrator-tool@${UIPATH_TOOLS_VERSION}")
-[[ "$WITH_CLAUDE" == "true" ]] && TOOLS+=("traces-tool@${UIPATH_TOOLS_VERSION}")
+# gather-evidence.sh and the diagnosis read jobs and traces with these two.
+TOOLS=("orchestrator-tool@${UIPATH_TOOLS_VERSION}" "traces-tool@${UIPATH_TOOLS_VERSION}")
+[[ "${WITH_VALIDATORS:-false}" == "true" ]] && TOOLS+=("agent-tool@${UIPATH_TOOLS_VERSION}" "maestro-tool@${UIPATH_TOOLS_VERSION}")
 [[ "${WITH_RPA:-false}" == "true" ]] && TOOLS+=("rpa-tool@${UIPATH_RPA_TOOL_VERSION}")
 
 export UIPATH_CLI_DISABLE_VERSION_SYNC=1
