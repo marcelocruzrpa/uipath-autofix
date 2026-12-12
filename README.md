@@ -2,58 +2,59 @@
 
 One fix Action for every UiPath project repo. A project repo holds only a short caller workflow; everything else lives here.
 
-When a UiPath Orchestrator job faults, a flow or a person starts this Action with the job key. Claude Code diagnoses the fault and, when the cause is in the code, fixes it with the UiPath skills. The fixed project is built on Windows before anything is proposed. The result lands in that project's GitHub repo as a pull request, an issue, or just a note in the Actions run summary.
+When a UiPath Orchestrator job faults, the **FaultTriage** Maestro flow triages it. If the fault needs a code fix, the flow starts this Action in that project's repo. Claude Code diagnoses the fault and fixes it with the UiPath skills, the fixed project is built on Windows, and the result becomes a pull request. The flow then asks a person for approval in Action Center and merges it.
 
 ```
-FaultTriage flow ──┐
-any other flow   ──┼── workflow_dispatch ──▶ project repo (short caller workflow)
-a person         ──┘                              │
-                                                  ▼
+Orchestrator ── job.faulted ──▶ FaultTriage (Maestro flow)
+                                  Jev and Gemini triage ──▶ platform task │ credentials task │ code fix
+                                                                                                   │
+                                                              workflow_dispatch to the project repo ▼
    GitHub Actions (this reusable workflow)
-   1 triage    gather evidence; take the caller's decision, or ask Jev: skip | investigate | fix, Sonnet | Opus
+   1 triage    gather evidence, remove personal data, check for duplicates
    2 claude    diagnose (uipath-troubleshoot) → apply the fix (the matching UiPath skill)
    3 validate  build the fixed project on Windows (uip rpa analyze + pack); one repair if it fails
    4 publish   check the patch → PR, issue, or a comment on the existing thread
+                                                                                                   │
+FaultTriage ◀── finds the pull request ── approval in Action Center ── merge ◀─────────────────────┘
 ```
 
-It needs only GitHub Actions, an Anthropic key and the secrets in [docs/SETUP.md](docs/SETUP.md). There is no server or relay to host.
+The flow is the only trigger, and it makes the decision: this Action does not ask again whether to fix or with which model.
 
 ## How it works
 
-1. **Start**: a flow that triages faults, such as FaultTriage, starts the project repo's workflow with the job key, its decision (`decided_action`, `decided_model`), and the error and logs it saw. A person can start the same workflow for any job key from the Actions tab.
-2. **Triage** (`triage/`): logs in to UiPath with a read-only app, gathers the job, its logs and recent history, and removes personal data. When the caller already decided, that decision is used. Otherwise TypeSafe Jev is asked whether the fault needs a code change and which model should handle it (Sonnet for small fixes, Opus for complex ones). A fault that already has an open PR or issue only gets a comment.
+1. **Start**: FaultTriage starts the project repo's workflow with the job key, its decision (`decided_action`, `decided_model`), and the error and logs it saw.
+2. **Triage** (`triage/`): logs in to UiPath with a read-only app, gathers the job, its logs and recent history, and removes personal data. It records the flow's decision. A fault that already has an open PR or issue only gets a comment.
 3. **Claude Code**: runs in a job with no write access. It diagnoses the fault with the `uip` CLI and the `uipath-troubleshoot` skill. In fix mode it edits the project source using the UiPath skill that matches the project, such as `uipath-rpa` for XAML and coded workflows, `uipath-maestro-flow` for Maestro flows, or `uipath-agents` for agents. All the UiPath skills are installed, so any project type they cover can be fixed.
 4. **Studio check**: builds every changed project with `uip rpa analyze` and `uip rpa pack` on a Windows runner. If that fails, Claude gets one attempt to repair the fix. A fix that still does not build never becomes a PR.
 5. **Publish**: the only job that can write. It checks the patch, then opens a PR or an issue, or comments on the existing one.
 
-Each UiPath project repo calls the reusable workflow (`.github/workflows/uipath-autofix.yml`) with a short caller (`templates/project-caller.yml`). The caller can also be run by hand for any job key, with the action and model overridden.
+Each UiPath project repo calls the reusable workflow (`.github/workflows/uipath-autofix.yml`) with a short caller (`templates/project-caller.yml`). The flow finds the repo in the `TriageProcess` entity in Data Fabric, by process key.
 
 ## Outcomes
 
-| Decision | What you get |
+| Result | What you get |
 |---|---|
-| **skip**: no code fix needed | The routing table in the Actions run summary. Claude does not run. |
-| **investigate**: uncertain, or recurring noise | An issue with Claude's diagnosis |
-| **fix**: a code change is needed | A pull request with the fix, the diagnosis and the build result; an issue if the fix does not build |
+| The fix builds | A pull request with the fix, the diagnosis and the build result. The flow asks for approval. |
+| The fix does not build, or the diagnosis finds no code fix | An issue with the diagnosis and the reason. The flow ends. |
+| The fault is already tracked | A comment on the open PR or issue. Claude does not run, and the flow ends. |
 
-The models and their turn and dollar caps are in `triage/policy.config.json`, with the thresholds for runs that ask Jev. The questions Jev answers are in `triage/src/questions.ts`. If Jev can't be reached, triage falls back to investigate with Sonnet.
+The models and their turn and dollar caps are in `triage/policy.config.json`.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `triage/` | Evidence → Jev → decision, plus an eval harness and labeled fixtures |
+| `triage/` | Evidence, fault signature, decision record and model caps. It also holds a Jev triage of its own, which only runs when no decision is passed, so not with FaultTriage |
 | `scripts/` | CI steps: install tools, log in, gather evidence, run Claude, check and publish the patch |
 | `prompts/`, `schemas/` | Claude Code prompts and output schemas for diagnose and fix |
 | `.github/workflows/uipath-autofix.yml` | The reusable workflow |
 | `.github/workflows/_validate.yml` | The Studio check on Windows, called by the one above |
 | `templates/project-caller.yml` | The workflow to copy into each UiPath project repo |
 | `docs/` | `SETUP.md` (one-time setup) and `SECURITY.md` (security model and data handling) |
-| `worker/` | Not needed. An optional relay for starting runs straight from an Orchestrator webhook, see [its README](worker/README.md) |
 
 ## Setup
 
-See [docs/SETUP.md](docs/SETUP.md). It covers the toolkit repo, the UiPath External Application, each project repo, and how a flow starts the Action.
+See [docs/SETUP.md](docs/SETUP.md). It covers the toolkit repo, the UiPath External Application, each project repo, and how FaultTriage starts the Action.
 
 ## Develop
 
@@ -69,12 +70,12 @@ npm run build -w triage && node triage/dist/src/cli.js --evidence <raw dir> --pr
 
 ## Security and data
 
-- Everything a caller sends is treated as untrusted input.
+- Everything the flow sends is treated as untrusted input.
 - UiPath access is read-only.
 - Claude runs with no write token and an explicit tool allowlist.
 - Only the publish job can write, and it checks what git actually staged before opening a PR.
 - Personal data is removed from the captured evidence, and everything published is scrubbed of credentials and personal data. PR review is the human gate.
-- Fault data goes to Anthropic and GitHub, and to TypeSafe when Jev is asked. Artifacts are kept 14 days, so keep project repos private.
+- This Action sends fault data to Anthropic and GitHub. Artifacts are kept 14 days, so keep project repos private.
 
 Details: [docs/SECURITY.md](docs/SECURITY.md).
 

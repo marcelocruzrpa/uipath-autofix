@@ -3,7 +3,7 @@ import { basename, join } from "node:path";
 
 /**
  * Evidence = verbatim `uip ... --output json` captures written by scripts/gather-evidence.sh
- * into `.local/investigations/raw/`, plus `context.json` (the webhook-derived facts).
+ * into `.local/investigations/raw/`, plus `context.json` (what the caller sent).
  * The uipath-troubleshoot skill reuses the same raw/ directory, so file names matter.
  */
 export const EVIDENCE_FILES = {

@@ -2,7 +2,7 @@
 
 ## Data handling
 
-A fault sends Orchestrator data to up to three places. Decide whether that is acceptable for the processes you map before you turn the pipeline on.
+A fault sends Orchestrator data to up to three places. Decide whether that is acceptable for a process before you map it.
 
 | Where | What | How long |
 |---|---|---|
@@ -19,7 +19,7 @@ A fault sends Orchestrator data to up to three places. Decide whether that is ac
 
 ## Security model
 
-- **What a caller sends is untrusted.**
+- **What the flow sends is untrusted.** It carries error and log text.
   - They only reach CI scripts through `env:`, never through `${{ }}` in `run:`.
   - The job key and process key are validated before use.
   - Prompts are rendered in Node, never through the shell.

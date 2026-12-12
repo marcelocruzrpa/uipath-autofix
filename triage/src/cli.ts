@@ -78,8 +78,8 @@ async function main() {
     process.exit(values.help ? 0 : 2);
   }
 
-  // gather-evidence.sh asks for this before it redacts personal data: the Worker hashes the
-  // original error text, so a signature computed after the redaction could differ from its own.
+  // gather-evidence.sh asks for this before it redacts personal data, so that the signature
+  // always comes from the original error text.
   if (values["print-signature"]) {
     const ev = loadEvidence(values.evidence);
     process.stdout.write(faultSignature(ev.context.process_key, faultInfo(ev)));
@@ -125,8 +125,8 @@ async function main() {
     }
   }
 
-  // The Worker sends the fault signature with the webhook. A manual replay has none, so
-  // compute the same value here: the thread lookup and the PR/issue marker depend on it.
+  // gather-evidence.sh normally puts the signature in context.json. The thread lookup and the
+  // PR/issue marker depend on it, so compute it here when it is missing.
   const given = evidence.context.signature;
   const signature =
     typeof given === "string" && /^[0-9a-f]{12}$/.test(given) ? given : faultSignature(evidence.context.process_key, faultInfo(evidence));

@@ -3,14 +3,12 @@ import { createHash } from "node:crypto";
 /**
  * The stable part of a UiPath fault text. The same fault arrives in two forms:
  * - `uip or jobs get` and `jobs list`: real CRLF line breaks;
- * - the job.faulted webhook: one line, JSON-escaped a second time (a literal backslash-r
- *   backslash-n for each line break, backslash-quote for each quote), and with a different
- *   first and last segment.
+ * - the job.faulted webhook, which is where the flow gets it: one line, JSON-escaped a
+ *   second time (a literal backslash-r backslash-n for each line break, backslash-quote for
+ *   each quote), and with a different first and last segment.
  * Both carry the same exception line ("System.NullReferenceException: ...") and the same
  * workflow frames (`at Assign "Normalize Customer Note"`), so those make the signature.
  * A text with neither, such as a plain message, is used whole.
- *
- * MUST stay byte-for-byte identical to worker/src/signature.ts#canonicalInfo.
  */
 export function canonicalInfo(info: string): string {
   let text = info;
@@ -32,10 +30,6 @@ export function canonicalInfo(info: string): string {
  * Normalize a UiPath job `Info` / error message so that repeated occurrences of the
  * same fault produce the same text: the stable part only (canonicalInfo), with volatile
  * tokens (GUIDs, timestamps, numbers, hex) replaced with placeholders.
- *
- * MUST stay byte-for-byte identical to worker/src/signature.ts#normalizeInfo — the
- * Worker computes the dedupe signature and triage recomputes it to count recurrences.
- * The "fault signature" tests in worker/test/index.test.ts enforce parity.
  */
 export function normalizeInfo(info: string): string {
   return canonicalInfo(info)
@@ -50,8 +44,8 @@ export function normalizeInfo(info: string): string {
 }
 
 /**
- * 12-hex-char fault signature: sha256(processKey + "\n" + normalizedInfo). Triage uses it
- * when a run has no signature from the Worker (a manual replay).
+ * 12-hex-char fault signature: sha256(processKey + "\n" + normalizedInfo). It marks the
+ * PR or issue, so the same fault is recognised when it comes back.
  */
 export function faultSignature(processKey: string, info: string): string {
   return createHash("sha256")

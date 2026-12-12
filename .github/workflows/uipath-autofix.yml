@@ -3,7 +3,7 @@
 # Called from each UiPath project repo (see templates/project-caller.yml).
 #
 # Security model
-# - Values from the webhook (job key, Info text, ...) arrive as inputs and only ever reach
+# - Values from the caller (job key, error text, ...) arrive as inputs and only ever reach
 #   scripts through `env:`, never through `${{ }}` inside `run:`.
 # - Claude runs in a job whose GITHUB_TOKEN is read-only and whose checkout has no stored
 #   credentials; only the `publish` job can write. It takes only known files from that
@@ -22,7 +22,7 @@ on:
       job_key: { type: string, required: true, description: "Faulted Orchestrator job key (GUID)" }
       process_key: { type: string, required: true, description: "Release.ProcessKey of the faulted job" }
       signature: { type: string, default: "", description: "Fault signature (dedupe); computed when empty" }
-      info: { type: string, default: "", description: "Job.Info from the webhook" }
+      info: { type: string, default: "", description: "Error text of the faulted job (Job.Info)" }
       robot: { type: string, default: "" }
       folder_id: { type: string, default: "" }
       orchestrator_url: { type: string, default: "" }
@@ -515,5 +515,5 @@ jobs:
           PR_TOKEN: ${{ secrets.PR_TOKEN }}
           MERGED_WITHIN_DAYS: ${{ inputs.merged_within_days }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          # The branch the run was started on: the patch was made from it. A webhook run is on the default branch.
+          # The branch the run was started on: the patch was made from it.
           BASE_BRANCH: ${{ github.ref_type == 'branch' && github.ref_name || github.event.repository.default_branch }}

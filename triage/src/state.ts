@@ -81,7 +81,7 @@ function within24h(ts: string | null, now: Date): boolean {
   return Number.isFinite(t) && now.getTime() - t <= 24 * 3600 * 1000 && t <= now.getTime() + 60_000;
 }
 
-/** The fault's error text: the webhook's `Job.Info`, or the job record's on a manual replay. */
+/** The fault's error text: the one the caller sent, else the job record's. */
 export function faultInfo(ev: Evidence): string {
   return ev.context.info || s(ev.job?.["Info"]) || "";
 }
@@ -90,7 +90,7 @@ export function faultInfo(ev: Evidence): string {
  * `uip or jobs list --process-name` is a "contains" match, so the history captures can hold
  * jobs of similarly named processes ("Invoice" also matches "InvoiceBot"). Keep only rows
  * of this job's own process. Its name comes from the job record, else from the job's own
- * row in the faulted list, else from the webhook's process key. Rows that carry no process
+ * row in the faulted list, else from the caller's process key. Rows that carry no process
  * name are kept, since there is nothing to tell them apart by.
  */
 function sameProcess(ev: Evidence): (j: JobSummary) => boolean {
@@ -163,7 +163,7 @@ export function buildState(ev: Evidence, repo: RepoFacts, now: Date = new Date()
       started_at: started,
       ended_at: ended,
       duration_seconds: durationSeconds(started, ended),
-      // From the webhook only: the job record names the machine, not the robot.
+      // From the caller only: the job record names the machine, not the robot.
       robot: ev.context.robot ?? null,
       host_machine: s(job["HostMachineName"]),
     },
