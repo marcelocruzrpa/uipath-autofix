@@ -4,7 +4,7 @@
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/marcelocruzrpa/uipath-autofix.git" },
   "description": "UiPath faulted-job autofix: Claude Code diagnosis and fix in GitHub Actions, with a Studio build before every pull request",
-  "workspaces": ["worker", "triage"],
+  "workspaces": ["triage"],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",

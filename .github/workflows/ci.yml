@@ -18,7 +18,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-fund --no-audit
       - run: npm run typecheck
-      - run: npm test   # worker + triage unit tests, then the script tests in scripts/test/
+      - run: npm test   # triage unit tests, then the script tests in scripts/test/
       - name: Shell scripts parse and lint
         run: |
           for f in scripts/*.sh; do bash -n "$f"; done

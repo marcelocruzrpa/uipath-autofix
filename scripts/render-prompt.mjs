@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Render a prompt template, replacing {{NAME}} with process.env.NAME.
-// Done in node (not envsubst/bash) so untrusted webhook text is never shell-expanded.
+// Done in node (not envsubst/bash) so untrusted text from the caller is never shell-expanded.
 import { readFileSync } from "node:fs";
 
 const [, , template] = process.argv;

@@ -39,7 +39,7 @@ const validation = read("validation.txt");
 const studioReport = read("studio.txt");
 const e = process.env;
 const sig = e.SIGNATURE || "";
-// The URL arrives with the webhook payload, so it is checked before it goes into a link.
+// The URL comes from the caller, so it is checked before it goes into a link.
 const jobUrl = safeUrl(e.ORCHESTRATOR_URL);
 const jobLink = jobUrl ? `[\`${e.JOB_KEY}\`](${jobUrl})` : `\`${e.JOB_KEY}\``;
 const decision = obj(triage?.decision);

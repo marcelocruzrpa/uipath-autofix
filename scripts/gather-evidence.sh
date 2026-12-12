@@ -2,7 +2,7 @@
 # Pre-fetch the faulted job's evidence with read-only uip calls.
 #   usage: gather-evidence.sh <out_dir>        (normally <project>/.local/investigations/raw)
 #   env:   JOB_KEY, PROCESS_KEY (required); FAULT_INFO, FAULT_SIGNATURE, FAULT_ROBOT,
-#          FOLDER_ID, ORCHESTRATOR_URL (optional, from the webhook payload)
+#          FOLDER_ID, ORCHESTRATOR_URL (optional, from the caller)
 #          LOG_TAIL, TRIAGE_NOTES, DECIDED_ACTION (optional, from a caller that triaged the
 #          fault itself); UIPATH_ACCESS=false when there is no UiPath login to read with;
 #          QUEUE_EVIDENCE=true to add the queue items the job was working on
@@ -18,7 +18,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${JOB_KEY:?JOB_KEY is required}"
 : "${PROCESS_KEY:?PROCESS_KEY is required}"
 
-# Values originate from the webhook: validate shape before they reach any command.
+# Values come from the caller: validate shape before they reach any command.
 if [[ ! "$JOB_KEY" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
   echo "::error::JOB_KEY is not a GUID"; exit 1
 fi
@@ -50,8 +50,7 @@ if [[ -n "${LOG_TAIL:-}" || -n "${DECIDED_ACTION:-}" ]]; then
   ' "$OUT/caller-evidence.json"
 fi
 
-# Runs last on every path: compute the signature from the original error text (the Worker
-# hashes that too), then remove personal data from all captures.
+# Runs last on every path: compute the signature from the original error text, then remove personal data from all captures.
 finish() {
   if [[ -z "${FAULT_SIGNATURE:-}" && -n "${TRIAGE_CLI:-}" ]]; then
     SIG="$(node "$TRIAGE_CLI" --evidence "$OUT" --print-signature)" node -e '
@@ -105,7 +104,7 @@ cap jobs-logs            or jobs logs "$JOB_KEY" --limit 200
 cap jobs-history         or jobs history "$JOB_KEY"
 
 # --process-name filters on the process (release) name, which is not always the package id
-# the webhook sends as PROCESS_KEY: a process can be renamed. The job record has the name.
+# the caller sends as PROCESS_KEY: a process can be renamed. The job record has the name.
 PROCESS_NAME="$(node -e '
   try {
     const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
