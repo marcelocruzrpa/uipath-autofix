@@ -2,7 +2,7 @@
 
 ## Data handling
 
-This Action sends Orchestrator data to two places. FaultTriage has its own list, because it also uses Jev and Gemini. Decide whether that is acceptable for a process before you map it.
+This Action sends Orchestrator data to two places. Before that, the FaultTriage flow has already sent the fault to Jev and, when it needs the screenshot, to Gemini. Decide whether that is acceptable for a process before you map it.
 
 | Where | What | How long |
 |---|---|---|
