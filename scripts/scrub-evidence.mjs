@@ -2,8 +2,8 @@
 // Remove personal data from the captured evidence, in place.
 //   usage: scrub-evidence.mjs <raw dir>
 //
-// Runs at the end of gather-evidence.sh, before Jev, Claude or an uploaded artifact sees the
-// captures. Orchestrator's own log exclusions do not cover the job record: it holds the
+// Runs at the end of gather-evidence.sh, before Claude or an uploaded artifact sees the captures.
+// Orchestrator's own log exclusions do not cover the job record: it holds the
 // job's input and output arguments as they were.
 //
 // - Argument and payload fields keep their key names and lose every value.

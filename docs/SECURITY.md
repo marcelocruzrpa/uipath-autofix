@@ -2,16 +2,15 @@
 
 ## Data handling
 
-A fault sends Orchestrator data to up to three places. Decide whether that is acceptable for a process before you map it.
+This Action sends Orchestrator data to two places. Before that, the FaultTriage flow has already sent the fault to Jev and, when it needs the screenshot, to Gemini. Decide whether that is acceptable for a process before you map it.
 
 | Where | What | How long |
 |---|---|---|
-| TypeSafe (Jev), only when the caller made no decision | A bounded state: the job's error text, up to 10 error log messages, the last 40 log lines, timings and machine name | Per TypeSafe's terms |
 | Anthropic (Claude) | Whatever the diagnosis reads: the captures below and the project source | Per Anthropic's terms |
 | GitHub | The `triage` artifact with the raw captures, the `investigation` and `autofix` artifacts, and the excerpts Claude quotes in the issue or PR | Artifacts 14 days; issues and PRs until deleted |
 
 - The raw captures are the job record, up to 270 log rows, the job's state history, and 24 hours of job history for the process.
-- **Personal data is removed from the captures** (`scripts/scrub-evidence.mjs`) before Jev, Claude or an artifact gets them. Argument and queue payload values are dropped and only their names stay. Fields with a personal or secret name are dropped. E-mail addresses, card numbers, IBANs, US-style social security numbers, international phone numbers and credentials are replaced in all other text.
+- **Personal data is removed from the captures** (`scripts/scrub-evidence.mjs`) before Claude or an artifact gets them. Argument and queue payload values are dropped and only their names stay. Fields with a personal or secret name are dropped. E-mail addresses, card numbers, IBANs, US-style social security numbers, international phone numbers and credentials are replaced in all other text.
 - **What a caller sends is not redacted in the run log.** GitHub prints a workflow's inputs (`info`, `log_tail`, `triage_notes`) before any step runs, to everyone who can read the repo. The captures and artifacts made from them are redacted. A caller that handles personal data must remove it before it sends the request.
 - **This is pattern matching, so it misses things.** A person's name in a log message stays, and so does other business data.
 - **Claude can still query Orchestrator during the diagnosis**, and those answers are not redacted. They reach Anthropic, and the `investigation` artifact if Claude saves them. What is published is redacted again. If that is not acceptable for a process, do not give its repo the UiPath secrets: the diagnosis then uses only what the caller sends.

@@ -4,10 +4,10 @@ Use the **`uipath:uipath-troubleshoot`** skill through the Skill tool. It owns e
 
 {{UIPATH_STATUS}}
 
-If `caller-evidence.json` is there, it holds the error and the last log lines as the caller saw them. Use it as evidence, and prefer the `uip` captures where both exist.
+`caller-evidence.json` in that directory holds the error and the last log lines as the FaultTriage flow saw them. Use it as evidence, and prefer the `uip` captures where both exist.
 
-Routing context from TypeSafe Jev (a fast classifier): {{ROUTING_REASON}}
-Treat it as a prior, not as evidence. Your conclusion must rest on the correlated evidence the skill gathers.
+The flow triaged this fault before it started this run. `context.json` → `triage_notes` holds what its classifiers concluded from the logs and the screenshot.
+Treat that as a prior, not as evidence. Your conclusion must rest on the correlated evidence the skill gathers.
 
 This run's mode is **{{MODE}}**:
 - `fix`: if you confirm a source-level root cause, a separate step will apply your `proposed_changes` and open a pull request for human review.

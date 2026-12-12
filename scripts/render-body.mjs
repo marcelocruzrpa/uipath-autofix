@@ -5,7 +5,7 @@
 //     comment-merged       the comment for a fix PR that is already merged
 //     title                one plain line for the PR/issue title and the commit subject
 //     diagnosis-summary    Markdown for the Actions run summary
-//   env:   SIGNATURE, RUN_URL, JOB_KEY, PROCESS_KEY, ORCHESTRATOR_URL, TIER, STUDIO
+//   env:   SIGNATURE, RUN_URL, JOB_KEY, PROCESS_KEY, TIER, STUDIO
 //          (passed | failed | skipped: the Studio check's result, from the job output)
 //
 // decision.json is written by the triage job and is printed as trusted Markdown: the
@@ -14,7 +14,7 @@
 // and nothing is assumed about its type.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { code, list, num, obj, redact, safeUrl, text, titleLine } from "./lib/scrub.mjs";
+import { code, list, num, obj, redact, text, titleLine } from "./lib/scrub.mjs";
 
 const [, , kind, dir = ".autofix"] = process.argv;
 const read = (f) => {
@@ -39,9 +39,7 @@ const validation = read("validation.txt");
 const studioReport = read("studio.txt");
 const e = process.env;
 const sig = e.SIGNATURE || "";
-// The URL comes from the caller, so it is checked before it goes into a link.
-const jobUrl = safeUrl(e.ORCHESTRATOR_URL);
-const jobLink = jobUrl ? `[\`${e.JOB_KEY}\`](${jobUrl})` : `\`${e.JOB_KEY}\``;
+const job = `\`${e.JOB_KEY}\``;
 const decision = obj(triage?.decision);
 const emit = (s) => process.stdout.write(redact(s));
 
@@ -64,13 +62,13 @@ const out = (s = "") => lines.push(s);
 
 if (kind === "comment" || kind === "comment-merged") {
   if (kind === "comment") {
-    out(`🔁 **Seen again:** job ${jobLink} faulted with the same error signature \`${sig}\`.`);
+    out(`🔁 **Seen again:** job ${job} faulted with the same error signature \`${sig}\`.`);
   } else {
     // On a fix PR that is already merged: the fault recurs until the fixed package is deployed.
-    out(`🔁 **Seen again after this fix was merged:** job ${jobLink} faulted with the same error signature \`${sig}\`.`);
+    out(`🔁 **Seen again after this fix was merged:** job ${job} faulted with the same error signature \`${sig}\`.`);
     out("Check that the package built from this fix is published and deployed to the folder that runs the process. No new diagnosis was started.");
   }
-  if (decision) out(`Jev: ${text(decision.reason)}`);
+  if (decision) out(`Decision: ${text(decision.reason)}`);
   if (dx?.root_cause) out(`Latest diagnosis (${text(dx.confidence)}): ${text(dx.root_cause)}`);
   out(`Run: ${e.RUN_URL}`);
   emit(lines.join("\n") + "\n");
@@ -84,7 +82,7 @@ out(
     : "## 🔎 Investigation of a faulted UiPath job",
 );
 out();
-out(`- **Process:** \`${e.PROCESS_KEY}\` · **Job:** ${jobLink} · **Fault signature:** \`${sig}\``);
+out(`- **Process:** \`${e.PROCESS_KEY}\` · **Job:** ${job} · **Fault signature:** \`${sig}\``);
 out(`- **Run:** ${e.RUN_URL}`);
 out();
 

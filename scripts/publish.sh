@@ -2,7 +2,7 @@
 # Open a PR (validated patch in fix mode) or an issue (everything else), or comment on the
 # thread that already tracks this fault signature. cwd = project checkout.
 #   env: GH_TOKEN, TOOLKIT_DIR, SIGNATURE, JOB_KEY, PROCESS_KEY, ACTION, TIER,
-#        HAS_PATCH, VALIDATION, RUN_URL, BASE_BRANCH, ORCHESTRATOR_URL
+#        HAS_PATCH, VALIDATION, RUN_URL, BASE_BRANCH
 #        STUDIO       passed | failed | skipped, from the Studio check; anything else means it
 #                     did not finish, and then there is no pull request
 #        PR_BRANCH    branch name the caller waits for (fix/... or autofix/...); optional
@@ -24,7 +24,7 @@ gh label create uipath-autofix:investigate --color fbca04 --description "Diagnos
 gh label create "$FIX_ATTEMPTED_LABEL" --color d4c5f9 --description "A fix was already attempted for this issue" --force >/dev/null
 labels=(--label uipath-autofix)
 if [[ -n "${TIER:-}" ]]; then
-  gh label create "model:${TIER}" --color 0e8a16 --description "Claude model chosen by Jev" --force >/dev/null
+  gh label create "model:${TIER}" --color 0e8a16 --description "Claude model chosen by the flow" --force >/dev/null
   labels+=(--label "model:${TIER}")
 fi
 

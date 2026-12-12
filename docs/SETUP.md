@@ -62,7 +62,7 @@ The flow starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>
 |---|---|---|
 | `job_key`, `process_key` | yes | The faulted job |
 | `decided_action` | yes | `fix` (the flow only starts the Action for a code fix), or `investigate` |
-| `decided_model` | yes | `sonnet`, `opus` or a model id of either. The id, turn and dollar caps come from `policy.config.json`. |
+| `decided_model` | yes | `sonnet`, `opus` or a model id of either. The id, turn and dollar caps come from `triage/models.json`. |
 | `info` | yes | The job's error text. With it, the run works even when the job cannot be read. |
 | `log_tail`, `triage_notes` | no | Last log lines, and what the triage found |
 | `pr_branch` | no | `fix/<name>`: the branch to wait for |
@@ -87,7 +87,7 @@ The flow starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>
 
 ## Costs and limits
 
-- **Claude:** per-model turn and dollar caps are in `policy.config.json`. Sonnet defaults to 40 turns and $3, Opus to 60 turns and $10. The caps apply to each phase, and a fix run has two (diagnose, then fix), so the ceiling for one fault is $6 on Sonnet and $20 on Opus. The PR or issue shows the actual cost.
+- **Claude:** per-model turn and dollar caps are in `triage/models.json`. Sonnet defaults to 40 turns and $3, Opus to 60 turns and $10. The caps apply to each phase, and a fix run has two (diagnose, then fix), so the ceiling for one fault is $6 on Sonnet and $20 on Opus. The PR or issue shows the actual cost.
   - A fix that does not build adds one repair phase with the same cap, so the ceiling is then $9 on Sonnet and $30 on Opus.
 - **GitHub Actions:** the Studio check runs on Windows, which uses included minutes of a private repo at a higher rate than Linux.
 - **Orchestrator:** 7 API calls per fault (10 with `queue_evidence`), against a tenant budget of 100 per minute. The pipeline never uses `jobs logs --export`, which has a quota of 100 per day.
@@ -95,15 +95,3 @@ The flow starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>
   - Tracked means an open PR, an open issue, or a fix PR merged in the last 7 days. The fault keeps recurring until the fixed package is deployed, and a new diagnosis of already-fixed source would be paid for nothing.
   - One exception: when the open thread is an issue that only holds a diagnosis and the flow now says `fix`, the fix is attempted once. The issue then gets the `uipath-autofix:fix-attempted` label and is not retried.
   - To get a fresh diagnosis, close the thread first.
-
-## The built-in Jev triage
-
-FaultTriage does not use this. The reusable workflow has a Jev triage of its own (`triage/src/questions.ts`, `triage/policy.config.json`), which runs only when a caller passes no `decided_action`. It needs a `TYPESAFE_API_KEY` secret.
-
-- **Thresholds:** run `TYPESAFE_API_KEY=... npm run eval -w triage -- --save eval/answers.json`.
-   - Every labeled fixture in `triage/fixtures/` should route as expected. Add `--detail` to see the rule behind each decision.
-   - Commit `triage/eval/answers.json`. It holds Jev's answers with a hash of the request each one answered, and `npm test` replays it: a policy change that reroutes a fixture then fails the build without any API call.
-   - To re-tune `triage/policy.config.json` or the policy code, use `--replay eval/answers.json`. The recorded answers still apply, because the request did not change.
-   - A change to the questions, the state or the Jev model changes the request. The replay then reports the recording as stale: measure the change with a new live run and commit the new answers.
-   - **Add fixtures from your own real faults.** Take the `triage` artifact of a run, scrub its identifiers, and record only the new fixture with `--update eval/answers.json`. That mode keeps every answer whose request is unchanged and asks Jev live only for new or stale fixtures, so the other fixtures keep their recorded answers.
-   - Fixture 10 is a real fault, scrubbed. Fixtures 01 to 09 are hand-written: their log rows match what `uip or jobs logs` returns, but their error text does not come from real jobs.

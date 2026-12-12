@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import { node, tempDir } from "./helpers.mjs";
 
 const ZWSP = "​";
-const ENV = { SIGNATURE: "abc123def456", RUN_URL: "https://example.test/run/1", JOB_KEY: "a1000000-0000-4000-8000-000000000001", PROCESS_KEY: "InvoiceBot", ORCHESTRATOR_URL: "" };
+const ENV = { SIGNATURE: "abc123def456", RUN_URL: "https://example.test/run/1", JOB_KEY: "a1000000-0000-4000-8000-000000000001", PROCESS_KEY: "InvoiceBot" };
 
 const diagnosis = (over = {}) => ({
   is_code_fix: true,
@@ -105,10 +105,10 @@ describe("render-body.mjs", () => {
   });
 
   it("renders a repeat-fault comment without a diagnosis", () => {
-    const body = render("comment", { "decision.json": { decision: { reason: "needs_code_fix 0.91 → fix · sonnet" } } });
+    const body = render("comment", { "decision.json": { decision: { reason: "fix · sonnet" } } });
     assert.match(body, /Seen again/);
     assert.ok(body.includes("`abc123def456`"));
-    assert.ok(body.includes("Jev: needs_code_fix 0.91 → fix · sonnet"));
+    assert.ok(body.includes("Decision: fix · sonnet"));
   });
 
   it("says so when no diagnosis was produced", () => {
@@ -123,14 +123,14 @@ describe("render-body.mjs", () => {
       "diagnose-run.json": { num_turns: "![x](https://evil.test)", total_cost_usd: "1.5" },
       "fix-run.json": { num_turns: 12, total_cost_usd: 0.25 },
       "fix.json": { applied: true, files_changed: "x", summary: "Done.", caveats: "not a list" },
-      "decision.json": { decision: { model: "claude-sonnet-5-5" }, summary_md: "### Jev routing: `InvoiceBot`\n" },
+      "decision.json": { decision: { model: "claude-sonnet-5-5" }, summary_md: "### Triage: `InvoiceBot`\n" },
     });
     assert.doesNotMatch(body, /!\[/);
     assert.ok(body.includes("| diagnose | `claude-sonnet-5-5` | ? | $0.000 |"), "a non-numeric turn count and cost fall back");
     assert.ok(body.includes("| fix | `claude-sonnet-5-5` | 12 | $0.250 |"));
     assert.ok(body.includes("| **total** | | | **$0.250** |"));
     assert.ok(body.includes("- `1`: 2"), "the one well-formed change is still listed");
-    assert.ok(body.includes("#### Jev routing: `InvoiceBot`"), "the verified triage summary is embedded as written");
+    assert.ok(body.includes("#### Triage: `InvoiceBot`"), "the verified triage summary is embedded as written");
   });
 
   it("scrubs the routing line it quotes in a comment", () => {

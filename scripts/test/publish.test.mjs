@@ -43,7 +43,6 @@ function publish({ autofix = {}, env = {}, open = "", merged = "", prCreateFails
       GITHUB_RUN_ATTEMPT: "1",
       GITHUB_STEP_SUMMARY: "",
       GITHUB_OUTPUT: "",
-      ORCHESTRATOR_URL: "",
       FAKE_GH_LOG: posix(gh.log),
       FAKE_GH_OPEN: open,
       FAKE_GH_MERGED: merged,
@@ -164,11 +163,11 @@ describe("publish.sh", { skip }, () => {
   });
 
   it("comments on a recently merged fix instead of opening a new thread when Claude was skipped", () => {
-    const r = publish({ autofix: { "decision.json": { decision: { reason: "needs_code_fix 0.91 → fix · sonnet" } } }, env: { ACTION: "fix" }, merged: "3" });
+    const r = publish({ autofix: { "decision.json": { decision: { reason: "fix · sonnet" } } }, env: { ACTION: "fix" }, merged: "3" });
     assert.equal(r.code, 0, r.out);
     assert.match(r.call("pr|comment|"), /^pr\|comment\|3\|/);
     assert.match(r.comment, /after this fix was merged/);
-    assert.match(r.comment, /Jev: needs_code_fix 0\.91/);
+    assert.match(r.comment, /Decision: fix · sonnet/);
     assert.equal(r.call("issue|create|"), undefined);
   });
 

@@ -3,15 +3,10 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "bin": { "jev-triage": "dist/src/cli.js" },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run",
-    "eval": "npm run build && node dist/eval/run.js"
-  },
-  "dependencies": {
-    "@typesafe-ai/sdk": "0.7.0"
+    "test": "vitest run"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

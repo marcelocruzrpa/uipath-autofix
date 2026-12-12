@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "../src/jev.js";
-import { fallbackDecision } from "../src/policy.js";
-import type { DerivedFacts } from "../src/state.js";
-import { renderSummary, safeUrl } from "../src/summary.js";
+import { decide, loadModels } from "../src/decision.js";
+import type { FaultFacts } from "../src/facts.js";
+import { renderSummary } from "../src/summary.js";
 
-const facts = (over: Partial<DerivedFacts> = {}): DerivedFacts => ({
+const FACTS: FaultFacts = {
   faulted_runs_last_24h: 0,
   same_error_runs_last_24h: 0,
   last_successful_run_at: null,
@@ -15,32 +14,13 @@ const facts = (over: Partial<DerivedFacts> = {}): DerivedFacts => ({
   failing_activity: null,
   workflow_match: "none",
   workflow_match_files: [],
-  ...over,
-});
-const render = (over: Partial<DerivedFacts> = {}, orchestratorUrl?: string) =>
-  renderSummary({ processKey: "InvoiceBot", jobKey: "a1000000-0000-4000-8000-000000000001", decision: fallbackDecision(loadConfig(), "x"), jev: null, facts: facts(over), orchestratorUrl });
+};
+const render = (over: Partial<FaultFacts> = {}, triageNotes?: string) => {
+  const facts = { ...FACTS, ...over };
+  return renderSummary({ processKey: "InvoiceBot", jobKey: "a1000000-0000-4000-8000-000000000001", decision: decide({ action: "fix", tier: "sonnet" }, facts, loadModels()), facts, triageNotes });
+};
 
-describe("safeUrl", () => {
-  it("accepts an Orchestrator deep link, parentheses included", () => {
-    const url = "https://cloud.uipath.com/acme/DefaultTenant/orchestrator_/jobs(sidepanel:sidepanel/jobs/9001/details)?fid=42";
-    expect(safeUrl(url)).toBe(url);
-  });
-
-  it("refuses anything that could end a Markdown link early or is not https", () => {
-    for (const url of ["http://cloud.uipath.com/x", "javascript:alert(1)", "https://x.test/a) ![i](https://evil.test", "https://x.test/a)b(", "https://x.test/<img>", 'https://x.test/"', "", undefined]) {
-      expect(safeUrl(url), String(url)).toBeNull();
-    }
-  });
-});
-
-describe("routing summary", () => {
-  it("links the job only when the URL is safe", () => {
-    expect(render({}, "https://cloud.uipath.com/acme/t/orchestrator_/jobs(sidepanel:sidepanel/jobs/9/details)")).toContain("](https://cloud.uipath.com/");
-    const unsafe = render({}, "https://x.test/a) ![i](https://evil.test/b");
-    expect(unsafe).not.toContain("evil.test");
-    expect(unsafe).toContain("- Job: `a1000000-0000-4000-8000-000000000001`");
-  });
-
+describe("triage summary", () => {
   it("reports where the failing activity was found", () => {
     expect(render({ failing_activity: "Click 'Submit invoice'", workflow_match: "unique", workflow_match_files: ["Workflows/SubmitInvoice.xaml"] })).toContain(
       "- Failing activity: `Click 'Submit invoice'`, found in `Workflows/SubmitInvoice.xaml`",
@@ -49,8 +29,16 @@ describe("routing summary", () => {
     expect(render()).not.toContain("Failing activity");
   });
 
-  it("keeps a display name from the logs on one line and inside its code span", () => {
-    const md = render({ failing_activity: "Click `x`\n\n![i](https://evil.test)", workflow_match: "unique", workflow_match_files: ["Main.xaml"] });
-    expect(md).toContain("- Failing activity: `Click 'x' ![i](https://evil.test)`, found in `Main.xaml`");
+  it("keeps text from the logs and the flow on one line and inside its code span", () => {
+    const evil = "Click `x`\n\n![i](https://evil.test)";
+    expect(render({ failing_activity: evil, workflow_match: "unique", workflow_match_files: ["Main.xaml"] })).toContain("- Failing activity: `Click 'x' ![i](https://evil.test)`, found in `Main.xaml`");
+    const md = render({}, "Jev: code_defect 0.95\n`![x](https://evil.test)");
+    expect(md).toContain("- `Jev: code_defect 0.95`");
+    expect(md).toContain("- `'![x](https://evil.test)`");
+  });
+
+  it("says so when the action is not what the flow asked for", () => {
+    expect(render({ project_found: false })).toContain("⚠️ The flow asked for a fix, but this repository holds no UiPath project");
+    expect(render()).not.toContain("⚠️");
   });
 });
