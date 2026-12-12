@@ -12,7 +12,7 @@ IN="${1:?usage: accept-artifacts.sh <incoming dir> <autofix dir>}"
 OUT="${2:?usage: accept-artifacts.sh <incoming dir> <autofix dir>}"
 mkdir -p "$OUT"
 
-for f in diagnose.json diagnose-run.json fix.json fix-run.json fix.patch; do
+for f in diagnose.json diagnose-run.json fix.json fix-run.json repair.json repair-run.json fix.patch; do
   src="$IN/$f"
   if [[ -f "$src" && ! -L "$src" ]]; then
     cp -- "$src" "$OUT/$f"

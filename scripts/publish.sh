@@ -3,6 +3,11 @@
 # thread that already tracks this fault signature. cwd = project checkout.
 #   env: GH_TOKEN, TOOLKIT_DIR, SIGNATURE, JOB_KEY, PROCESS_KEY, ACTION, TIER,
 #        HAS_PATCH, VALIDATION, RUN_URL, BASE_BRANCH, ORCHESTRATOR_URL
+#        STUDIO       passed | failed | skipped, from the Studio check; anything else means it
+#                     did not finish, and then there is no pull request
+#        PR_BRANCH    branch name the caller waits for (fix/... or autofix/...); optional
+#        DRAFT_PR     true to open pull requests as drafts
+#        PR_TOKEN     token that may create pull requests where the Actions token may not
 set -euo pipefail
 : "${GH_TOKEN:?}" "${TOOLKIT_DIR:?}" "${JOB_KEY:?}" "${PROCESS_KEY:?}"
 SIG="${SIGNATURE:-${JOB_KEY:0:12}}"
@@ -61,18 +66,35 @@ revalidate() {
 # One scrubbed, redacted line for titles and the commit subject; empty without a diagnosis.
 title_cause() { render title "$AF"; }
 
+# A caller that waits for the pull request names its branch. Only the prefixes this toolkit
+# owns are accepted, because a leftover branch of an earlier run is overwritten.
+if [[ -n "${PR_BRANCH:-}" ]]; then
+  if [[ ! "$PR_BRANCH" =~ ^(fix|autofix)/[A-Za-z0-9][A-Za-z0-9._/-]{0,150}$ || "$PR_BRANCH" == *..* || "$PR_BRANCH" == *//* || "$PR_BRANCH" == */ ]]; then
+    echo "::error::pr_branch must look like fix/<name> or autofix/<name>"; exit 1
+  fi
+  if [[ -z "$existing_pr" ]]; then
+    existing_pr="$(gh pr list --head "$PR_BRANCH" --state open --json number --jq '.[0].number // empty')"
+  fi
+fi
+
 # An open PR already carries a fix for this fault: add to it, whatever this run produced.
 if [[ -n "$existing_pr" ]]; then comment_on pr "$existing_pr"; exit 0; fi
 
 if [[ "${ACTION:-}" == "fix" && "${HAS_PATCH:-false}" == "true" && -s "$AF/fix.patch" ]]; then
-  if revalidate; then
+  if ! revalidate; then
+    echo "patch rejected by the publish job:"
+    cat "$AF/validation.txt"
+  elif [[ "${STUDIO:-}" != "passed" && "${STUDIO:-}" != "skipped" ]]; then
+    git reset -q
+    echo "no pull request: the Studio check ended with '${STUDIO:-no result}'"
+  else
     [[ "${VALIDATION:-}" == "ok" ]] || echo "note: the claude job reported validation=${VALIDATION:-}, but the patch passed here"
     render pr "$AF" > "$AF/body.md"
     if [[ -n "$existing_issue" ]]; then printf '\nRelated: #%s\n' "$existing_issue" >> "$AF/body.md"; fi
 
     slug="$(printf '%s' "$PROCESS_KEY" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/^-//;s/-$//' | cut -c1-40)"
     # The run attempt keeps a re-run of this job from colliding with the branch it pushed.
-    branch="autofix/${slug}/${SIG}-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
+    branch="${PR_BRANCH:-autofix/${slug}/${SIG}-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}}"
     cause="$(title_cause)"
 
     git config user.name "github-actions[bot]"
@@ -81,12 +103,18 @@ if [[ "${ACTION:-}" == "fix" && "${HAS_PATCH:-false}" == "true" && -s "$AF/fix.p
     # The patch lives in the index only (the worktree still holds the base files), and a
     # plain commit records exactly the index.
     git commit -q -m "fix(${PROCESS_KEY}): ${cause:-autofix for faulted job ${JOB_KEY}}" \
-      -m "Faulted job: ${JOB_KEY}" -m "Fault signature: ${SIG}" -m "Routed by TypeSafe Jev → ${TIER:-?}; run ${RUN_URL:-}"
-    git push -q origin "$branch"
+      -m "Faulted job: ${JOB_KEY}" -m "Fault signature: ${SIG}" -m "Model: ${TIER:-?}; run ${RUN_URL:-}"
+    # Forced only for a branch the caller named: it has no open pull request (checked above),
+    # so what is there is left over from an earlier run for the same job.
+    push=(git push -q origin "$branch")
+    if [[ -n "${PR_BRANCH:-}" ]]; then push+=(--force); fi
+    "${push[@]}"
 
-    if url="$(gh pr create --base "${BASE_BRANCH:-main}" --head "$branch" \
+    draft=()
+    if [[ "${DRAFT_PR:-false}" == "true" ]]; then draft=(--draft); fi
+    if url="$(GH_TOKEN="${PR_TOKEN:-$GH_TOKEN}" gh pr create --base "${BASE_BRANCH:-main}" --head "$branch" \
       --title "fix(${PROCESS_KEY}): ${cause:-autofix for faulted job}" \
-      --body-file "$AF/body.md" "${labels[@]}")"; then
+      --body-file "$AF/body.md" "${draft[@]}" "${labels[@]}")"; then
       summary "🛠️ Opened PR: $url"
       mark_fix_attempted "$existing_issue"
       exit 0
@@ -96,9 +124,6 @@ if [[ "${ACTION:-}" == "fix" && "${HAS_PATCH:-false}" == "true" && -s "$AF/fix.p
     compare="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-}/compare/${BASE_BRANCH:-main}...${branch}?expand=1"
     extra_note="$(printf '### A fix is ready, but the pull request could not be opened\nThe patch passed validation and is on branch `%s`: %s\n\nThe usual cause is that *Settings → Actions → General → Allow GitHub Actions to create and approve pull requests* is off. Enable it, then open the pull request from that link.' "$branch" "$compare")"
     echo "::warning::gh pr create failed; the fix is on branch $branch and is reported in an issue"
-  else
-    echo "patch rejected by the publish job:"
-    cat "$AF/validation.txt"
   fi
 fi
 

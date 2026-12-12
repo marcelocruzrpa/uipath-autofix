@@ -1,11 +1,16 @@
 # Copy to <uipath-project-repo>/.github/workflows/uipath-autofix.yml
 #
-# Triggered by the Cloudflare Worker (repository_dispatch) when Orchestrator reports a
-# faulted job for this project, or manually (workflow_dispatch) to replay any job key.
+# The same file works for every way in:
+# - the Cloudflare Worker (repository_dispatch), when Orchestrator reports a faulted job;
+# - a flow that triaged the fault itself and passes its decision (workflow_dispatch with
+#   decided_action), such as FaultTriage;
+# - a person, from Actions → Run workflow, to replay any job key.
 #
-# Repo setup: secrets ANTHROPIC_API_KEY, TYPESAFE_API_KEY, UIPATH_CLIENT_ID,
-# UIPATH_CLIENT_SECRET; variables UIPATH_TENANT (+ UIPATH_AUTHORITY when not on cloud.uipath.com);
-# Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests".
+# Repo setup (docs/SETUP.md, step 5): secrets ANTHROPIC_API_KEY, TYPESAFE_API_KEY,
+# UIPATH_CLIENT_ID, UIPATH_CLIENT_SECRET; variables UIPATH_TENANT (+ UIPATH_AUTHORITY when
+# not on cloud.uipath.com); Settings → Actions → General → "Allow GitHub Actions to create
+# and approve pull requests", or a PR_TOKEN secret instead.
+# To stop every run, set the variable AUTOFIX_ENABLED to false.
 name: UiPath autofix
 # Shown in the Actions run list, so each run names its process and job.
 run-name: >-
@@ -33,6 +38,19 @@ on:
         type: choice
         options: [auto, sonnet, opus]
         default: auto
+      # The rest is for a caller that triaged the fault itself. Leave empty by hand.
+      decided_action:
+        description: "Caller's decision: skip, investigate or fix"
+      decided_model:
+        description: "Caller's model: sonnet, opus or a model id"
+      info:
+        description: Error text of the faulted job
+      log_tail:
+        description: Last robot log lines
+      triage_notes:
+        description: What the caller's triage found, one finding per line
+      pr_branch:
+        description: Branch the caller waits for (fix/<name>)
 
 # One run per fault signature at a time; identical faults queue instead of racing.
 concurrency:
@@ -50,15 +68,28 @@ jobs:
       job_key: ${{ github.event.client_payload.job_key || inputs.job_key }}
       process_key: ${{ github.event.client_payload.process_key || inputs.process_key }}
       signature: ${{ github.event.client_payload.signature }}
-      info: ${{ github.event.client_payload.info }}
+      info: ${{ github.event.client_payload.info || inputs.info }}
       robot: ${{ github.event.client_payload.robot }}
       folder_id: ${{ format('{0}', github.event.client_payload.folder_id) }}
       orchestrator_url: ${{ github.event.client_payload.orchestrator_url }}
       # "auto" (and a webhook run, which has no inputs) means no override.
       force_action: ${{ inputs.force_action != 'auto' && inputs.force_action || '' }}
       force_model: ${{ inputs.force_model != 'auto' && inputs.force_model || '' }}
+      decided_action: ${{ inputs.decided_action }}
+      decided_model: ${{ inputs.decided_model }}
+      log_tail: ${{ inputs.log_tail }}
+      triage_notes: ${{ inputs.triage_notes }}
+      pr_branch: ${{ inputs.pr_branch }}
       uipath_tenant: ${{ vars.UIPATH_TENANT }}
       uipath_authority: ${{ vars.UIPATH_AUTHORITY }}
+      # This project's settings. The values shown are the defaults.
+      enabled: ${{ vars.AUTOFIX_ENABLED != 'false' }}
+      max_per_day: 20
+      merged_within_days: 7
+      draft_pr: false
+      queue_evidence: false
+      # Files and folders a fix may not touch, one per line.
+      protected_paths: ""
       toolkit_repository: marcelocruzrpa/uipath-autofix
       toolkit_ref: v1
     # Only what the toolkit needs, not every secret in this repo.
@@ -67,4 +98,5 @@ jobs:
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
       UIPATH_CLIENT_ID: ${{ secrets.UIPATH_CLIENT_ID }}
       UIPATH_CLIENT_SECRET: ${{ secrets.UIPATH_CLIENT_SECRET }}
+      PR_TOKEN: ${{ secrets.PR_TOKEN }}
       TOOLKIT_TOKEN: ${{ secrets.TOOLKIT_TOKEN }}

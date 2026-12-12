@@ -52,15 +52,21 @@ const FAKE_GH = `#!/usr/bin/env bash
 # by "|") and answers from the environment:
 #   FAKE_GH_OPEN    what the open-thread listing prints: "number<TAB>pr|issue<TAB>true|false" lines
 #   FAKE_GH_MERGED  what the merged-PR listing prints: one number per line
+#   FAKE_GH_TODAY   what the daily count prints: one number per line (FAKE_GH_COUNT_FAILS=1 fails)
+#   FAKE_GH_BRANCH_PR  number of the open PR on the branch that \`gh pr list\` is asked about
 #   FAKE_GH_PR_CREATE_FAILS=1  makes \`gh pr create\` fail the way a disabled setting does
 set -u
 { printf '%s|' "$@"; echo; } >> "$FAKE_GH_LOG"
 case "$1 \${2:-}" in
   "api "*)
     if [[ "$*" == *"state=open"* ]]; then [[ -n "\${FAKE_GH_OPEN:-}" ]] && printf '%s\\n' "$FAKE_GH_OPEN"
+    elif [[ "$*" == *"state=all"* ]]; then
+      [[ "\${FAKE_GH_COUNT_FAILS:-}" == "1" ]] && exit 1
+      [[ -n "\${FAKE_GH_TODAY:-}" ]] && printf '%s\\n' "$FAKE_GH_TODAY"
     elif [[ "$*" == *"state=closed"* ]]; then [[ -n "\${FAKE_GH_MERGED:-}" ]] && printf '%s\\n' "$FAKE_GH_MERGED"
     fi
     exit 0 ;;
+  "pr list") echo "\${FAKE_GH_BRANCH_PR:-}" ;;
   "label create"|"pr comment"|"issue comment"|"issue edit") exit 0 ;;
   "pr create")
     if [[ "\${FAKE_GH_PR_CREATE_FAILS:-}" == "1" ]]; then

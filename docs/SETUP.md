@@ -19,7 +19,7 @@ The files name the toolkit `marcelocruzrpa/uipath-autofix`. In a fork, replace i
 ## 2. UiPath External Application (read-only)
 
 1. Go to Automation Cloud → Admin → External Applications → **Add** → *Confidential application*.
-2. Under *Application scopes → Orchestrator API Access*, add `OR.Jobs.Read`, `OR.Folders.Read`, `OR.Execution.Read`, `OR.Monitoring.Read`, `OR.Robots.Read` and `OR.Machines.Read`.
+2. Under *Application scopes → Orchestrator API Access*, add `OR.Jobs.Read`, `OR.Folders.Read`, `OR.Execution.Read`, `OR.Monitoring.Read`, `OR.Robots.Read` and `OR.Machines.Read`. Add `OR.Queues.Read` too if a project uses `queue_evidence`. `OR.Robots.Read` and `OR.Machines.Read` are optional: without them the run continues with a warning.
 3. Copy the **App ID** and **App Secret**.
 4. In Orchestrator, give the external application access to the folders that run the monitored processes:
    - **Role:** the built-in *Automation User* role cannot view logs. Create a folder role (for example "Autofix Reader") with **View** on Jobs, Logs, Processes, Folder Packages and Monitoring.
@@ -75,7 +75,35 @@ On Automation Cloud (verified on the staging cloud, 2026-11-23), Orchestrator si
 1. Copy `templates/project-caller.yml` to `.github/workflows/uipath-autofix.yml`.
 2. **Secrets:** `ANTHROPIC_API_KEY`, `TYPESAFE_API_KEY`, `UIPATH_CLIENT_ID`, `UIPATH_CLIENT_SECRET`, plus `TOOLKIT_TOKEN` if the toolkit is private. Organization-level secrets work too.
 3. **Variables:** `UIPATH_TENANT`, plus `UIPATH_AUTHORITY` if you are not on `cloud.uipath.com`. There is no organization variable: for an external application the organization is fixed by its App ID.
-4. **Settings → Actions → General:** enable *Allow GitHub Actions to create and approve pull requests*. If it is off, a validated fix is still pushed to its branch and reported in an issue that links to it, so you can open the pull request by hand.
+4. **This project's settings** are inputs in the caller:
+
+   | Input | Default | What it does |
+   |---|---|---|
+   | `enabled` | variable `AUTOFIX_ENABLED` is not `false` | Kill switch. Set the variable to `false` to stop every run without a commit. |
+   | `protected_paths` | none | Files and folders a fix may not touch, one per line, such as test data. |
+   | `max_per_day` | 20 | New PRs and issues in 24 hours before Claude is no longer started. `0` means no limit. |
+   | `merged_within_days` | 7 | How long a merged fix still counts as tracking the fault. Use `0` in a demo repo that replays the same fault. |
+   | `draft_pr` | false | Open pull requests as drafts. |
+   | `queue_evidence` | false | Add the queue items the job was working on. They are matched by time, because a queue item has no job key. |
+5. **Settings → Actions → General:** enable *Allow GitHub Actions to create and approve pull requests*. To keep it off, add a `PR_TOKEN` secret instead: a fine-grained PAT for the repo with *Pull requests: Read and write* and *Contents: Read* (`gh pr create` reads the default branch). If neither is there, a validated fix is still pushed to its branch and reported in an issue that links to it, so you can open the pull request by hand.
+
+### A flow that triages faults itself
+
+It starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>/actions/workflows/uipath-autofix.yml/dispatches`) and these inputs:
+
+| Input | Needed | What |
+|---|---|---|
+| `job_key`, `process_key` | yes | The faulted job |
+| `decided_action` | yes | `fix` or `investigate` |
+| `decided_model` | no | `sonnet`, `opus` or a model id of either. The id, turn and dollar caps come from `policy.config.json`. |
+| `info` | yes | The job's error text. With it, the run works even when the job cannot be read. |
+| `log_tail`, `triage_notes` | no | Last log lines, and what the triage found |
+| `pr_branch` | no | `fix/<name>`: the branch to wait for |
+
+- These inputs appear unredacted in the run log, so leave personal data out of them.
+- The pull request appears on `pr_branch` after the Studio check, so wait 30 minutes or more.
+- No pull request appears when the fix does not build, when the diagnosis finds no code fix, or when the fault is already tracked by another thread. The reason is in an issue or a comment.
+- `TYPESAFE_API_KEY` is not needed for these runs. Without the UiPath secrets, the diagnosis uses only what the caller sent.
 
 ## 6. Tune and test
 
@@ -100,7 +128,9 @@ On Automation Cloud (verified on the staging cloud, 2026-11-23), Orchestrator si
 
 - **Jev:** about 2–4k input tokens per fault at $0.042 per million tokens, which is a fraction of a cent.
 - **Claude:** per-model turn and dollar caps are in `policy.config.json`. Sonnet defaults to 40 turns and $3, Opus to 60 turns and $10. The caps apply to each phase, and a fix run has two (diagnose, then fix), so the ceiling for one fault is $6 on Sonnet and $20 on Opus. The PR or issue shows the actual cost.
-- **Orchestrator:** 7 API calls per fault, against a tenant budget of 100 per minute. The pipeline never uses `jobs logs --export`, which has a quota of 100 per day.
+  - A fix that does not build adds one repair phase with the same cap, so the ceiling is then $9 on Sonnet and $30 on Opus.
+- **GitHub Actions:** the Studio check runs on Windows, which uses included minutes of a private repo at a higher rate than Linux.
+- **Orchestrator:** 7 API calls per fault (10 with `queue_evidence`), against a tenant budget of 100 per minute. The pipeline never uses `jobs logs --export`, which has a quota of 100 per day.
 - **Dedupe:** identical faults (same process and normalized error) dispatch at most once per `DEDUPE_TTL_SECONDS`, which defaults to 1h. After that, an occurrence that is already tracked only adds a comment, with Jev's routing line and no new Claude run.
   - Tracked means an open PR, an open issue, or a fix PR merged in the last 7 days. The fault keeps recurring until the fixed package is deployed, and a new diagnosis of already-fixed source would be paid for nothing.
   - One exception: when the open thread is an issue that only holds a diagnosis and Jev now says `fix`, the fix is attempted once. The issue then gets the `uipath-autofix:fix-attempted` label and is not retried.

@@ -60,6 +60,8 @@ export interface Decision {
   signals: Signals | null;
   fallback: boolean;
   overridden: boolean;
+  /** The caller made this decision (it triaged the fault itself), so Jev was not asked. */
+  decided_by_caller?: boolean;
 }
 
 const f2 = (n: number) => n.toFixed(2);
@@ -167,6 +169,37 @@ export function decide(answers: JevAnswers, facts: PolicyFacts, cfg: PolicyConfi
   const a = repoGuard(chooseAction(signals, cfg), facts);
   const t = chooseTier(signals, cfg);
   return finalize(cfg, a.action, t.tier, { action_rule: a.rule, tier_rule: t.rule, signals, fallback: false, overrides });
+}
+
+/** "opus", "sonnet" or a model id of either family → our tier. The id, turns and budget stay ours. */
+export function tierOf(model: string): Tier {
+  const m = /^(?:claude-)?(opus|sonnet)(?:-[a-z0-9-]+)?$/.exec(model);
+  if (!m) throw new Error(`invalid model: ${JSON.stringify(model.slice(0, 60))} (expected sonnet, opus or a model id of either)`);
+  return m[1] as Tier;
+}
+
+/**
+ * The caller triaged the fault itself (the FaultTriage flow does, with Jev and a look at the
+ * screenshot), so Jev is not asked again. What stays here is the lookup no caller can do:
+ * whether the source to fix is in this repository.
+ */
+export function callerDecision(cfg: PolicyConfig, decided: { action: Action; tier: Tier }, facts: PolicyFacts): Decision {
+  const a = repoGuard({ action: decided.action, rule: "decided by the caller" }, facts);
+  const m = cfg.models[decided.tier];
+  return {
+    action: a.action,
+    tier: decided.tier,
+    model: m.id,
+    max_turns: m.maxTurns,
+    budget_usd: m.budgetUsd,
+    reason: `decided by the caller → ${a.action}${a.action === "skip" ? "" : ` · ${decided.tier}`}`,
+    action_rule: a.rule,
+    tier_rule: "decided by the caller",
+    signals: null,
+    fallback: false,
+    overridden: false,
+    decided_by_caller: true,
+  };
 }
 
 /** Jev failed (network, auth, 5xx after retries): fail safe to a cheap diagnosis-only run. */

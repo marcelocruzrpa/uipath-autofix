@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { checkEntry, checkPath, parseRaw } from "../check-staged.mjs";
+import { checkEntry, checkPath, parseProtected, parseRaw } from "../check-staged.mjs";
 import { bash, git, hasPython, noBash, ROOT, tempFile, tempRepo, writeFiles } from "./helpers.mjs";
 
 const XAML = (label) =>
@@ -36,6 +36,15 @@ const del = (path, line) =>
 const skip = noBash || (hasPython ? false : "python is not available for the XML check");
 
 describe("check-staged rules", () => {
+  it("refuses the project's own protected paths, whatever their case or spelling", () => {
+    const list = parseProtected("InvoiceEntry/Portal\r\n./InvoiceEntry/Data/\n\n/tests/**\nMain.xaml");
+    assert.deepEqual(list, ["invoiceentry/portal", "invoiceentry/data", "tests", "main.xaml"]);
+    for (const p of ["InvoiceEntry/Portal/page.xml", "invoiceentry/DATA/ok.csv", "tests/a/b.json", "Main.xaml"]) {
+      assert.deepEqual(checkPath(p, list), ["path protected by this project"], p);
+    }
+    for (const p of ["InvoiceEntry/ReadInvoice.xaml", "InvoiceEntry/Database/x.xaml", "InvoiceEntry/Main.xaml"]) assert.deepEqual(checkPath(p, list), [], p);
+  });
+
   it("parses git's raw records, including paths with spaces", () => {
     const id = "a".repeat(40);
     const raw = `:100644 100644 ${id} ${id} M\0Main.xaml\0:000000 100644 ${"0".repeat(40)} ${id} A\0Workflows/Submit Invoice.xaml\0`;

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Judge what is staged in the git index before it is committed and pushed.
 //   usage: check-staged.mjs        cwd = the repository; compares the index with HEAD
-//   env:   PATCH_MAX_FILES (default 20), PYTHON (interpreter for the XML check)
+//   env:   PATCH_MAX_FILES (default 20), PYTHON (interpreter for the XML check),
+//          PROTECTED_PATHS (the project's own list, one path per line: a file or a folder)
 //   exit 0 = acceptable, 1 = rejected (reasons on stdout)
 //
 // Claude's input came partly from untrusted robot logs, so anything outside the blast
@@ -42,14 +43,23 @@ export function parseRaw(output) {
   return entries;
 }
 
+/** The project's protected paths, normalised for a case-insensitive prefix match. */
+export const parseProtected = (value) =>
+  String(value ?? "")
+    .split(/\r?\n/)
+    .map((p) => p.trim().toLowerCase().replace(/\\/g, "/").replace(/^(\.?\/)+/, "").replace(/\/+(\*\*?)?$/, ""))
+    .filter(Boolean);
+
 /** Reasons to refuse a path, whatever was done to it. */
-export function checkPath(path) {
+export function checkPath(path, projectProtected = []) {
   if (!path || /[\u0000-\u001f\u007f\\]/.test(path)) return ["unexpected characters in the path"];
   const segments = path.toLowerCase().split("/");
   if (segments.some((s) => s === "" || s === "." || s === "..")) return ["path traversal"];
   if (segments.some((s) => PROTECTED_DIRS.includes(s))) return ["protected path"];
   const name = segments.at(-1);
   if (PROTECTED_FILES.includes(name)) return ["protected path"];
+  const lower = segments.join("/");
+  if (projectProtected.some((p) => lower === p || lower.startsWith(`${p}/`))) return ["path protected by this project"];
   const dot = name.lastIndexOf(".");
   if (dot <= 0 || !ALLOWED_EXTENSIONS.includes(name.slice(dot + 1))) return ["file type not allowed"];
   return [];
@@ -59,7 +69,7 @@ const modeReason = (mode) =>
   mode === "120000" ? "symlinks are not allowed" : mode === "160000" ? "submodule entries are not allowed" : `unexpected file mode ${mode}`;
 
 /** Reasons to refuse one staged change, from its status, modes and path. */
-export function checkEntry(e) {
+export function checkEntry(e, projectProtected = []) {
   const reasons = [];
   if (e.status === "A") {
     if (e.newMode === "100755") reasons.push("new files must not be executable");
@@ -72,7 +82,7 @@ export function checkEntry(e) {
   } else {
     reasons.push(`only added, modified or deleted files are allowed (status ${e.status})`);
   }
-  return [...reasons, ...checkPath(e.path)];
+  return [...reasons, ...checkPath(e.path, projectProtected)];
 }
 
 let pythonCommand;
@@ -155,11 +165,12 @@ function git(args) {
 function main() {
   const maxFiles = Number(process.env.PATCH_MAX_FILES) || 20;
   const entries = parseRaw(git(["diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev"]).toString("utf8"));
+  const projectProtected = parseProtected(process.env.PROTECTED_PATHS);
   const rejections = [];
   if (entries.length === 0) rejections.push("nothing is staged");
   if (entries.length > maxFiles) rejections.push(`${entries.length} files changed (limit ${maxFiles})`);
   for (const e of entries.slice(0, maxFiles)) {
-    let reasons = checkEntry(e);
+    let reasons = checkEntry(e, projectProtected);
     if (reasons.length === 0 && e.status !== "D") {
       const old = e.status === "M" ? git(["cat-file", "blob", e.oldId]) : null;
       reasons = checkContent(e.path, git(["cat-file", "blob", e.newId]), old);

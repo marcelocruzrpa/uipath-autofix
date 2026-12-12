@@ -17,12 +17,13 @@ const DIAGNOSIS = { is_code_fix: true, confidence: "high", root_cause: "Selector
 const skip = noBash || (hasPython ? false : "python is not available for the XML check");
 
 /** Run publish.sh in a fresh repository. `autofix` are the files in .autofix/; returns what happened. */
-function publish({ autofix = {}, env = {}, open = "", merged = "", prCreateFails = false }) {
+function publish({ autofix = {}, env = {}, open = "", merged = "", prCreateFails = false, before = () => {} }) {
   const repo = tempRepo({ "Main.xaml": `${XAML("old")}\n` });
   const remote = tempDir();
   git(remote, ["init", "-q", "--bare"]);
   git(repo, ["remote", "add", "origin", posix(remote)]);
   writeFiles(repo, Object.fromEntries(Object.entries(autofix).map(([k, v]) => [`.autofix/${k}`, typeof v === "string" ? v : JSON.stringify(v)])));
+  before(remote, repo);
   const gh = fakeGh();
   const r = bash("publish.sh", [], {
     cwd: repo,
@@ -65,9 +66,62 @@ function publish({ autofix = {}, env = {}, open = "", merged = "", prCreateFails
 }
 
 const fixRun = { "diagnose.json": DIAGNOSIS, "diagnose-run.json": { num_turns: 9, total_cost_usd: 0.4 }, "fix.patch": GOOD_PATCH };
-const fixEnv = { ACTION: "fix", HAS_PATCH: "true", VALIDATION: "ok" };
+const fixEnv = { ACTION: "fix", HAS_PATCH: "true", VALIDATION: "ok", STUDIO: "passed" };
 
 describe("publish.sh", { skip }, () => {
+  it("opens no pull request for a fix that does not build, and says why", () => {
+    const report = "InvoiceEntry: the build failed.\n- Main.xaml: BC30456: 'X' is not a member of 'Date'.";
+    const r = publish({ autofix: { ...fixRun, "fix.json": { summary: "s", caveats: [] }, "studio.txt": report }, env: { ...fixEnv, STUDIO: "failed" } });
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(r.pushed, []);
+    assert.equal(r.call("pr|create|"), undefined);
+    assert.match(r.call("issue|create|"), /fix-attempted/);
+    assert.match(r.body, /the project does not build with it/);
+    assert.match(r.body, /BC30456/);
+  });
+
+  it("opens no pull request when the Studio check did not finish", () => {
+    for (const STUDIO of ["", "cancelled"]) {
+      const r = publish({ autofix: { ...fixRun, "fix.json": { summary: "s", caveats: [] } }, env: { ...fixEnv, STUDIO } });
+      assert.deepEqual(r.pushed, [], STUDIO);
+      assert.match(r.body, /the Studio check did not finish/);
+    }
+  });
+
+  it("says in the pull request when there was nothing to build", () => {
+    const r = publish({ autofix: fixRun, env: { ...fixEnv, STUDIO: "skipped" } });
+    assert.deepEqual(r.pushed, [BRANCH]);
+    assert.match(r.body, /Not built: no changed file belongs to a project/);
+    assert.match(r.body, /It was not built in CI/);
+  });
+
+  it("uses the branch the caller waits for, as a draft when asked", () => {
+    const r = publish({ autofix: fixRun, env: { ...fixEnv, PR_BRANCH: "fix/a1000000-0000-4000-8000-000000000001", DRAFT_PR: "true" } });
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(r.pushed, ["fix/a1000000-0000-4000-8000-000000000001"]);
+    assert.match(r.call("pr|create|"), /--head\|fix\/a1000000-0000-4000-8000-000000000001\|.*--draft\|/);
+  });
+
+  it("replaces a leftover branch, but never one with an open pull request", () => {
+    const PR_BRANCH = "fix/job";
+    const leftover = (remote, repo) => git(repo, ["push", "-q", posix(remote), `HEAD:refs/heads/${PR_BRANCH}`]);
+    const replaced = publish({ autofix: fixRun, env: { ...fixEnv, PR_BRANCH }, before: leftover });
+    assert.equal(replaced.code, 0, replaced.out);
+    assert.match(git(replaced.remote, ["show", "--format=%s", "--name-only", PR_BRANCH]), /^fix\(InvoiceBot\)/);
+    const kept = publish({ autofix: fixRun, env: { ...fixEnv, PR_BRANCH, FAKE_GH_BRANCH_PR: "7" }, before: leftover });
+    assert.equal(kept.code, 0, kept.out);
+    assert.match(git(kept.remote, ["show", "--format=%s", "--name-only", PR_BRANCH]), /^base/);
+    assert.match(kept.call("pr|comment|"), /pr\|comment\|7\|/);
+  });
+
+  it("refuses a branch name outside its own prefixes", () => {
+    for (const PR_BRANCH of ["main", "fix/../main", "refs/heads/main", "fix/", "fix//x", "fix/x y", "fix/a/"]) {
+      const r = publish({ autofix: fixRun, env: { ...fixEnv, PR_BRANCH } });
+      assert.equal(r.code, 1, PR_BRANCH);
+      assert.deepEqual(r.pushed, []);
+    }
+  });
+
   it("pushes a validated fix on its own branch and opens a pull request", () => {
     const r = publish({ autofix: fixRun, env: fixEnv });
     assert.equal(r.code, 0, r.out);

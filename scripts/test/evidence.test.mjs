@@ -1,0 +1,148 @@
+// The evidence step decides what Jev, Claude and the uploaded artifacts get to see.
+import assert from "node:assert/strict";
+import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { hasCredential, redact, text } from "../lib/scrub.mjs";
+import { correlate } from "../queue-evidence.mjs";
+import { isSensitiveKey, scrub } from "../scrub-evidence.mjs";
+import { bash, fakeGh, noBash, posix, tempDir } from "./helpers.mjs";
+
+const JOB = "a1000000-0000-4000-8000-000000000001";
+
+describe("redaction", () => {
+  it("removes personal data from free text and keeps what the diagnosis needs", () => {
+    const s = `Record 7 of 7: jo.berg@example.com, card 4111 1111 1111 1111, +351 912 345 678, IBAN PT50000201231234567890154, job ${JOB}, timeout 30000 ms, 2026-12-10`;
+    assert.equal(redact(s), `Record 7 of 7: [EMAIL], card [CARD], [PHONE], IBAN [IBAN], job ${JOB}, timeout 30000 ms, 2026-12-10`);
+  });
+
+  it("still finds an e-mail address after text() has defused the mention", () => {
+    assert.equal(redact(text("to jo@example.com now")), "to [EMAIL] now");
+  });
+
+  it("does not treat personal data as a credential, so a fix may touch a test address", () => {
+    assert.equal(hasCredential("jo@example.com"), false);
+    assert.equal(hasCredential(`sk-ant-${"x".repeat(20)}`), true);
+  });
+
+  it("blanks argument values but keeps their names, also inside a JSON string", () => {
+    const out = scrub({ Data: { Key: JOB, State: "Faulted", InputArguments: '{"in_Name":"Jo","in_Dry":true}', SpecificContent: { Email: "x", N: 4 }, OutputArguments: "not json" } });
+    assert.deepEqual(out.Data, { Key: JOB, State: "Faulted", InputArguments: '{"in_Name":"[REDACTED]","in_Dry":true}', SpecificContent: { Email: "[REDACTED]", N: "[REDACTED]" }, OutputArguments: "[REDACTED]" });
+  });
+
+  it("matches short sensitive words only as whole words", () => {
+    for (const k of ["ApplicantSSN", "customerName", "Pin", "vat_number", "AccessToken"]) assert.equal(isSensitiveKey(k), true, k);
+    for (const k of ["ProcessingExceptionType", "StartProcessing", "SyntaxError", "ReleaseName", "HostMachineName", "Info", "Reference", "Key"]) assert.equal(isSensitiveKey(k), false, k);
+  });
+});
+
+describe("queue evidence", () => {
+  const job = { StartTime: "2026-12-10T10:00:00Z", EndTime: "2026-12-10T10:05:00Z" };
+  it("keeps only items processed inside the job's window", () => {
+    const at = (t) => ({ StartProcessing: t });
+    const out = correlate(job, [at("2026-12-10T09:59:00Z"), at("2026-12-10T10:03:00Z"), at("2026-12-10T09:00:00Z"), at("2026-12-10T11:00:00Z"), at(null)]);
+    assert.equal(out.items.length, 2);
+    assert.match(out.note, /may belong to another job/);
+  });
+  it("matches nothing without a start time", () => assert.deepEqual(correlate(null, [{ StartProcessing: "2026-12-10T10:03:00Z" }]).items, []));
+});
+
+/** A fake `uip` that answers from files: <FAKE_UIP>/<third argument>.json, else it fails. */
+function fakeUip(answers) {
+  const dir = tempDir();
+  for (const [name, value] of Object.entries(answers)) writeFileSync(join(dir, `${name}.json`), typeof value === "string" ? value : JSON.stringify(value));
+  writeFileSync(join(dir, "uip"), `#!/usr/bin/env bash\nf="$FAKE_UIP/$2-$3.json"; [[ -f "$f" ]] && cat "$f" && exit 0\necho '{"Result":"Failure","Message":"HTTP 404"}'; exit 1\n`);
+  chmodSync(join(dir, "uip"), 0o755);
+  return dir;
+}
+function gather(answers, env = {}) {
+  const dir = join(tempDir(), "raw");
+  const uip = fakeUip(answers);
+  const r = bash("gather-evidence.sh", [dir], {
+    path: uip,
+    env: { JOB_KEY: JOB, PROCESS_KEY: "InvoiceEntry", FAKE_UIP: posix(uip), FAULT_INFO: "", FAULT_SIGNATURE: "abc123def456", FOLDER_ID: "", ORCHESTRATOR_URL: "", LOG_TAIL: "", DECIDED_ACTION: "", UIPATH_ACCESS: "true", QUEUE_EVIDENCE: "false", TRIAGE_CLI: "", ...env },
+  });
+  const files = existsSync(dir) ? readdirSync(dir) : [];
+  return { code: r.code, out: r.out, files, all: files.map((f) => readFileSync(join(dir, f), "utf8")).join("\n"), json: (f) => JSON.parse(readFileSync(join(dir, f), "utf8")) };
+}
+const decided = { DECIDED_ACTION: "fix", FAULT_INFO: "Date '2026-12-10' was not valid for jo@example.com", LOG_TAIL: "Error: boom for jo@example.com" };
+
+describe("gather-evidence.sh", { skip: noBash }, () => {
+  it("redacts every capture before it ends", () => {
+    const r = gather({ "jobs-get": { Data: { Key: JOB, InputArguments: '{"in_Mail":"jo@example.com"}', Info: "failed for jo@example.com" } }, "jobs-logs": { Data: [{ Level: "Error", Message: "row jo@example.com" }] } });
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.all, /jo@example/);
+    assert.match(r.json("jobs-get.json").Data.Info, /failed for \[EMAIL\]/);
+  });
+
+  it("uses the caller's evidence when there is no UiPath login", () => {
+    const r = gather({}, { ...decided, UIPATH_ACCESS: "false" });
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(r.files.sort(), ["caller-evidence.json", "context.json"]);
+    assert.equal(r.json("caller-evidence.json").log_tail, "Error: boom for [EMAIL]");
+  });
+
+  it("uses the caller's evidence when the job cannot be read", () => {
+    const r = gather({}, decided);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /Could not read job/);
+  });
+
+  it("stops without a login or a readable job when the caller sent no decision", () => {
+    assert.equal(gather({}, { UIPATH_ACCESS: "false", FAULT_INFO: "x" }).code, 1);
+    assert.equal(gather({}, { FAULT_INFO: "x" }).code, 1);
+  });
+
+  it("never leaves the raw queue listings behind", () => {
+    const FolderKey = "b2000000-0000-4000-8000-000000000002";
+    const item = { StartProcessing: "2026-12-10T10:03:00Z", ProcessingExceptionType: "BusinessException", SpecificContent: { Applicant: "Jo" } };
+    const r = gather(
+      { "jobs-get": { Data: { Key: JOB, FolderKey, StartTime: "2026-12-10T10:00:00Z", EndTime: "2026-12-10T10:05:00Z" } }, "queue-items-list": { Data: [item, { ...item, StartProcessing: "2026-12-01T10:00:00Z", Reference: "other-process" }] } },
+      { QUEUE_EVIDENCE: "true" },
+    );
+    assert.equal(r.code, 0, r.out);
+    assert.ok(!r.files.some((f) => f.startsWith("queue-candidates")), r.files.join());
+    const items = r.json("queue-items.json").items;
+    assert.equal(items.length, 3, "one match in each of the three states");
+    assert.deepEqual([items[0].ProcessingExceptionType, items[0].SpecificContent], ["BusinessException", { Applicant: "[REDACTED]" }]);
+    assert.doesNotMatch(r.all, /other-process/);
+  });
+});
+
+describe("daily-limit.sh", { skip: noBash }, () => {
+  const limit = (env) => {
+    const gh = fakeGh();
+    return bash("daily-limit.sh", [], { path: gh.bin, env: { GH_TOKEN: "x", FAKE_GH_LOG: posix(gh.log), GITHUB_OUTPUT: "", GITHUB_STEP_SUMMARY: "", MAX_PER_DAY: "2", ...env } }).out;
+  };
+  it("stops at the limit, not before it", () => {
+    assert.match(limit({ FAKE_GH_TODAY: "1" }), /limited=false/);
+    assert.match(limit({ FAKE_GH_TODAY: "1\n2" }), /limited=true/);
+    assert.match(limit({ FAKE_GH_TODAY: "1\n2", MAX_PER_DAY: "0" }), /limited=false/);
+  });
+  it("stops when the count is unknown", () => assert.match(limit({ FAKE_GH_COUNT_FAILS: "1" }), /limited=true/));
+});
+
+describe("uip-login.sh", { skip: noBash }, () => {
+  /** `granted` are the scopes the application has; any other scope fails the login. */
+  const login = (granted, env = {}) => {
+    const dir = tempDir();
+    writeFileSync(join(dir, "uip"), `#!/usr/bin/env bash
+if [[ "$2" == status ]]; then echo '{"Data":{"Status":"Logged in","Organization":"o","Tenant":"t","AuthFlow":"x"}}'; exit 0; fi
+while [[ $# -gt 0 ]]; do [[ "$1" == --scope ]] && scopes="$2"; shift; done
+for s in $scopes; do [[ " $GRANTED " == *" $s "* ]] || { echo "Error: invalid_scope"; exit 1; }; done
+`);
+    chmodSync(join(dir, "uip"), 0o755);
+    return bash("uip-login.sh", [], { path: dir, env: { GRANTED: granted, UIPATH_CLIENT_ID: "i", UIPATH_CLIENT_SECRET: "s", UIPATH_TENANT: "t", UIPATH_AUTHORITY: "", UIPATH_SCOPES: "", QUEUE_EVIDENCE: "false", ...env } });
+  };
+  const required = "OR.Jobs.Read OR.Folders.Read OR.Execution.Read OR.Monitoring.Read";
+  it("falls back to the required scopes, and says so", () => {
+    const r = login(required);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /::warning::/);
+    assert.doesNotMatch(login(`${required} OR.Robots.Read OR.Machines.Read`).out, /::warning::/);
+  });
+  it("still fails without a required scope", () => {
+    assert.equal(login("OR.Jobs.Read").code, 1);
+    assert.equal(login(required, { QUEUE_EVIDENCE: "true" }).code, 1);
+  });
+});
