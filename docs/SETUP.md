@@ -19,7 +19,7 @@ The files name the toolkit `marcelocruzrpa/uipath-autofix`. In a fork, replace i
 ## 2. UiPath External Application (read-only)
 
 1. Go to Automation Cloud → Admin → External Applications → **Add** → *Confidential application*.
-2. Under *Application scopes → Orchestrator API Access*, add `OR.Jobs.Read`, `OR.Folders.Read`, `OR.Execution.Read`, `OR.Monitoring.Read`, `OR.Robots.Read` and `OR.Machines.Read`. Add `OR.Queues.Read` too if a project uses `queue_evidence`.
+2. Under *Application scopes → Orchestrator API Access*, add `OR.Jobs.Read`, `OR.Folders.Read`, `OR.Execution.Read`, `OR.Monitoring.Read`, `OR.Robots.Read` and `OR.Machines.Read`. Add `OR.Queues.Read` too if a project uses `queue_evidence`. `OR.Robots.Read` and `OR.Machines.Read` are optional: without them the run continues with a warning.
 3. Copy the **App ID** and **App Secret**.
 4. In Orchestrator, give the external application access to the folders that run the monitored processes:
    - **Role:** the built-in *Automation User* role cannot view logs. Create a folder role (for example "Autofix Reader") with **View** on Jobs, Logs, Processes, Folder Packages and Monitoring.

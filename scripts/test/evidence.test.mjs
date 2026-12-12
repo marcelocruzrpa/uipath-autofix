@@ -121,3 +121,28 @@ describe("daily-limit.sh", { skip: noBash }, () => {
   });
   it("stops when the count is unknown", () => assert.match(limit({ FAKE_GH_COUNT_FAILS: "1" }), /limited=true/));
 });
+
+describe("uip-login.sh", { skip: noBash }, () => {
+  /** `granted` are the scopes the application has; any other scope fails the login. */
+  const login = (granted, env = {}) => {
+    const dir = tempDir();
+    writeFileSync(join(dir, "uip"), `#!/usr/bin/env bash
+if [[ "$2" == status ]]; then echo '{"Data":{"Status":"Logged in","Organization":"o","Tenant":"t","AuthFlow":"x"}}'; exit 0; fi
+while [[ $# -gt 0 ]]; do [[ "$1" == --scope ]] && scopes="$2"; shift; done
+for s in $scopes; do [[ " $GRANTED " == *" $s "* ]] || { echo "Error: invalid_scope"; exit 1; }; done
+`);
+    chmodSync(join(dir, "uip"), 0o755);
+    return bash("uip-login.sh", [], { path: dir, env: { GRANTED: granted, UIPATH_CLIENT_ID: "i", UIPATH_CLIENT_SECRET: "s", UIPATH_TENANT: "t", UIPATH_AUTHORITY: "", UIPATH_SCOPES: "", QUEUE_EVIDENCE: "false", ...env } });
+  };
+  const required = "OR.Jobs.Read OR.Folders.Read OR.Execution.Read OR.Monitoring.Read";
+  it("falls back to the required scopes, and says so", () => {
+    const r = login(required);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /::warning::/);
+    assert.doesNotMatch(login(`${required} OR.Robots.Read OR.Machines.Read`).out, /::warning::/);
+  });
+  it("still fails without a required scope", () => {
+    assert.equal(login("OR.Jobs.Read").code, 1);
+    assert.equal(login(required, { QUEUE_EVIDENCE: "true" }).code, 1);
+  });
+});
