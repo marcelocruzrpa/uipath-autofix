@@ -129,7 +129,9 @@ if (dx) {
   }
 } else {
   out("### ⚠️ No diagnosis was produced");
-  out("Claude did not return a structured diagnosis (turn or budget limit, or an error). See the run log.");
+  const reason = dxRun?.is_error === true && typeof dxRun.result === "string" ? dxRun.result.trim().slice(0, 300) : "";
+  if (reason) out(`Claude could not run: \`${code(reason)}\``);
+  else out("Claude did not return a structured diagnosis (turn or budget limit, or an error). See the run log.");
   out();
 }
 

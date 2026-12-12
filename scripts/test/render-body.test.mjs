@@ -27,6 +27,12 @@ function render(kind, files) {
 }
 
 describe("render-body.mjs", () => {
+  it("names the API error when Claude could not run at all", () => {
+    const body = render("issue", { "diagnose-run.json": { subtype: "success", is_error: true, result: "Invalid API key · Fix external API key", num_turns: 1 } });
+    assert.match(body, /Claude could not run: `Invalid API key · Fix external API key`/);
+    assert.match(render("issue", { "diagnose-run.json": { subtype: "error_max_turns" } }), /turn or budget limit/);
+  });
+
   it("keeps Markdown and HTML images in model text from rendering", () => {
     const body = render("issue", {
       "diagnose.json": diagnosis({

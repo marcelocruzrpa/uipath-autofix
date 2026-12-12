@@ -100,6 +100,7 @@ It starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>/actio
 | `log_tail`, `triage_notes` | no | Last log lines, and what the triage found |
 | `pr_branch` | no | `fix/<name>`: the branch to wait for |
 
+- These inputs appear unredacted in the run log, so leave personal data out of them.
 - The pull request appears on `pr_branch` after the Studio check, so wait 30 minutes or more.
 - No pull request appears when the fix does not build, when the diagnosis finds no code fix, or when the fault is already tracked by another thread. The reason is in an issue or a comment.
 - `TYPESAFE_API_KEY` is not needed for these runs. Without the UiPath secrets, the diagnosis uses only what the caller sent.

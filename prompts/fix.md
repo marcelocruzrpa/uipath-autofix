@@ -11,4 +11,6 @@ Rules:
 4. If a proposed change cannot be applied as described (the file or snippet is not found, or it would contradict the code you see), do not improvise. Skip it and explain why in `caveats`.
 5. Do not touch `.github/`, `.local/` or `.autofix/`, and do not run git.
 
+Use `caveats` for what a reviewer must check by hand. The missing build on this runner is not a caveat: the CI job reports it.
+
 Return the structured output, listing every file you changed.

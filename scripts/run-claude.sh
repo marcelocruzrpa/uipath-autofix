@@ -101,6 +101,8 @@ node -e '
   if (out) fs.writeFileSync(`.autofix/${phase}.json`, JSON.stringify(out, null, 2) + "\n");
   const denials = run.permission_denials ?? [];
   console.log(`claude ${phase}: exit=${rc} subtype=${run.subtype ?? "?"} turns=${run.num_turns ?? "?"} cost=$${(run.total_cost_usd ?? 0).toFixed(3)} structured=${!!out} denials=${denials.length}`);
+  // An API failure (a rejected key, no credit) ends as subtype "success" with is_error set.
+  if (run.is_error) console.log(`::error title=Claude could not finish (${phase})::${String(run.result ?? run.subtype ?? "unknown error").replace(/\s+/g, " ").slice(0, 300)}`);
   for (const d of denials.slice(0, 20)) console.log(`::notice::permission denied: ${d.tool_name} ${JSON.stringify(d.tool_input ?? {}).slice(0, 200)}`);
   if (phase === "diagnose" && process.env.GITHUB_OUTPUT) {
     const ready = mode === "fix" && !!out && out.is_code_fix === true && out.confidence !== "low" && (out.proposed_changes ?? []).length > 0;

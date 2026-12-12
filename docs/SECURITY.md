@@ -12,6 +12,7 @@ A fault sends Orchestrator data to three places. Decide whether that is acceptab
 
 - The raw captures are the job record, up to 270 log rows, the job's state history, and 24 hours of job history for the process.
 - **Personal data is removed from the captures** (`scripts/scrub-evidence.mjs`) before Jev, Claude or an artifact gets them. Argument and queue payload values are dropped and only their names stay. Fields with a personal or secret name are dropped. E-mail addresses, card numbers, IBANs, US-style social security numbers, international phone numbers and credentials are replaced in all other text.
+- **What a caller sends is not redacted in the run log.** GitHub prints a workflow's inputs (`info`, `log_tail`, `triage_notes`) before any step runs, to everyone who can read the repo. The captures and artifacts made from them are redacted. A caller that handles personal data must remove it before it sends the request.
 - **This is pattern matching, so it misses things.** A person's name in a log message stays, and so does other business data.
 - **Claude can still query Orchestrator during the diagnosis**, and those answers are not redacted. They reach Anthropic, and the `investigation` artifact if Claude saves them. What is published is redacted again. If that is not acceptable for a process, do not give its repo the UiPath secrets: the diagnosis then uses only what the caller sends.
 - Keep project repos private unless that data may be public: artifacts and issues are readable by everyone who can read the repo.
