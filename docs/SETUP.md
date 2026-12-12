@@ -89,7 +89,7 @@ The flow starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>
 
 - **Claude:** per-model turn and dollar caps are in `triage/models.json`. Sonnet defaults to 40 turns and $3, Opus to 60 turns and $10. The caps apply to each phase, and a fix run has two (diagnose, then fix), so the ceiling for one fault is $6 on Sonnet and $20 on Opus. The PR or issue shows the actual cost.
   - A fix that does not pass the check adds one repair phase with the same cap, so the ceiling is then $9 on Sonnet and $30 on Opus.
-- **GitHub Actions:** an RPA project is built on Windows, which uses included minutes of a private repo at a higher rate than Linux. Agents and flows are checked on Linux.
+- **GitHub Actions:** an RPA project is built on Windows, which uses included minutes of a private repo at a higher rate than Linux. Everything else is checked on Linux.
 - **Orchestrator:** 7 API calls per fault (10 with `queue_evidence`), against a tenant budget of 100 per minute. The pipeline never uses `jobs logs --export`, which has a quota of 100 per day.
 - **Dedupe:** a fault that is already tracked (same process and normalized error) only adds a comment, with no new Claude run.
   - Tracked means an open PR, an open issue, or a fix PR merged in the last 7 days. The fault keeps recurring until the fixed package is deployed, and a new diagnosis of already-fixed source would be paid for nothing.

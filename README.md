@@ -26,7 +26,7 @@ flowchart TD
 | The fix does not pass, or the cause is not in the code | An issue with the diagnosis and the reason | Ends |
 | The fault already has an open PR or issue | A comment there. Claude does not run | Ends |
 
-In our test runs on small projects, all with Sonnet, an RPA fix took 5 to 10 minutes and about $0.30, mostly for the Windows build. An agent or a flow took about 2 minutes and $0.20.
+In our test runs on small projects, all with Sonnet, an RPA fix took 5 to 10 minutes and about $0.30, mostly for the Windows build. The other types took about 2 minutes and $0.20.
 
 ## What it can fix
 
@@ -35,11 +35,14 @@ In our test runs on small projects, all with Sonnet, an RPA fix took 5 to 10 min
 | RPA: XAML and coded workflows | Workflows and code | Analyze and pack, on Windows |
 | Low-code agent | Prompts, settings, schemas and resources | `uip agent validate` |
 | Maestro flow | Scripts, expressions and inputs of existing nodes | `uip maestro flow validate` |
+| Maestro BPMN process | Conditions, expressions and inputs of existing elements | `uip maestro bpmn validate` |
+| Maestro case | Conditions, expressions and inputs of existing stages and tasks | `uip maestro case validate` |
+| API workflow | Scripts, expressions and inputs of existing activities | `uip api-workflow validate`, and the scripts are parsed |
 
 - **An RPA build proves that the project compiles. Validation is weaker:** it checks the structure and the syntax of scripts, not whether a prompt or a rule is right. Nothing runs the process in CI, so the person who approves has to judge the behaviour.
-- A flow that needs a new node or a new connection gets an issue that describes the change.
+- A Maestro project or an API workflow that needs a new step or a new connection gets an issue that describes the change.
 - A project may already have validation errors. Only errors that the fix adds count, and the pull request lists the old ones.
-- Other kinds of project, such as coded agents in Python, BPMN processes and coded apps, get a diagnosis in an issue.
+- Other kinds of project, such as coded agents in Python and coded apps, get a diagnosis in an issue.
 
 ## How it works
 
