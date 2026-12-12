@@ -25,9 +25,10 @@ export const PROTECTED_DIRS = [".git", ".github", ".local", ".autofix", ".claude
 
 /**
  * File names refused at any depth although their extension is allowed: once merged they
- * instruct coding agents, start MCP servers or redirect package feeds.
+ * instruct coding agents, start MCP servers, redirect package feeds, or run by themselves when
+ * Python builds or starts.
  */
-export const PROTECTED_FILES = [".mcp.json", "claude.md", "claude.local.md", "agents.md", "gemini.md", "nuget.config"];
+export const PROTECTED_FILES = [".mcp.json", "claude.md", "claude.local.md", "agents.md", "gemini.md", "nuget.config", "setup.py", "sitecustomize.py", "usercustomize.py"];
 
 const REGULAR_MODES = new Set(["100644", "100755"]);
 const MAX_BLOB_BYTES = 20 * 1024 * 1024;

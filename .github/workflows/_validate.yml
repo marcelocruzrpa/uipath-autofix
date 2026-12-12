@@ -78,7 +78,7 @@ jobs:
 
       - name: Install UiPath CLI
         run: bash toolkit/scripts/install-tools.sh
-        env: { WITH_CLAUDE: "false", WITH_VALIDATORS: "true", WITH_RPA: "${{ inputs.windows }}" }
+        env: { WITH_CLAUDE: "false", WITH_VALIDATORS: "true", WITH_RUFF: "true", WITH_RPA: "${{ inputs.windows }}" }
 
       # Only for packages that live in the tenant's own feeds. Public packages need no login.
       - name: Log in to UiPath (read-only External Application)

@@ -58,6 +58,7 @@ validate() {
     flow) uip maestro flow validate "$path" --output json > "$out.json" 2> "$out.log" < /dev/null ;;
     bpmn) uip maestro bpmn validate "$path" --output json > "$out.json" 2> "$out.log" < /dev/null ;;
     case) uip maestro case validate "$path" --output json > "$out.json" 2> "$out.log" < /dev/null ;;
+    python) node "$TOOLKIT_DIR/scripts/python-check.mjs" "$path" > "$out.json" 2> "$out.log" < /dev/null ;;
     api)  uip api-workflow validate "$path" --output json > "$out.json" 2> "$out.log" < /dev/null ;;
     agent|inline-agent)
       [[ "$kind" == inline-agent ]] && flag=(--inline-in-flow)
@@ -86,7 +87,7 @@ while IFS=$'\t' read -r kind root; do
       uip rpa pack "$root" "$OUT/$n-pack" --package-version 0.0.0-autofix --output json > "$OUT/$n-pack.json" 2> "$OUT/$n-pack.log" < /dev/null
       pack=$?
       node "$TOOLKIT_DIR/scripts/studio-verdict.mjs" rpa "$root" "$analyze" "$OUT/$n-analyze.json" "$pack" "$OUT/$n-pack.json" >> "$REPORT" || result=failed ;;
-    agent|inline-agent|flow|bpmn|case|api)
+    agent|inline-agent|flow|bpmn|case|api|python)
       files="$(targets "$kind" "$root")"
       if [[ -z "$files" ]]; then echo "$root ($kind): the project file is missing." >> "$REPORT"; result=failed; continue; fi
       while IFS= read -r file; do

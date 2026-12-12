@@ -36,9 +36,12 @@ const del = (path, line) =>
 const skip = noBash || (hasPython ? false : "python is not available for the XML check");
 
 describe("check-staged rules", () => {
-  it("accepts a flow file only inside a flow project", () => {
+  it("accepts a file type only inside a project it belongs to", () => {
     assert.deepEqual(checkPath("F/x.flow", [], "flow"), []);
     for (const kind of ["rpa", "agent", "unsupported", null]) assert.deepEqual(checkPath("F/x.flow", [], kind), ["file type not allowed"], String(kind));
+    assert.deepEqual(checkPath("F/main.py", [], "python"), []);
+    for (const path of ["F/setup.py", "F/sitecustomize.py"]) assert.deepEqual(checkPath(path, [], "python"), ["protected path"], path);
+    for (const path of ["F/pyproject.toml", "F/uv.lock", "F/x.sh"]) assert.deepEqual(checkPath(path, [], "python"), ["file type not allowed"], path);
     for (const path of ["F/run.py", "F/pyproject.toml", "F/x.ps1"]) assert.deepEqual(checkPath(path, [], "flow"), ["file type not allowed"], path);
   });
 

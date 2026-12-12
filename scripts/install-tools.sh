@@ -3,7 +3,8 @@
 #   WITH_CLAUDE=true|false   (default true)
 #   WITH_RPA=true|false      (default false) the Studio commands, to build RPA projects on Windows
 #   WITH_VALIDATORS=true|false (default false) the agent, Maestro and API workflow commands, to validate those projects
-#   UIPATH_CLI_VERSION, UIPATH_TOOLS_VERSION, UIPATH_RPA_TOOL_VERSION, CLAUDE_CODE_VERSION  (pins; bump deliberately)
+#   WITH_RUFF=true|false     (default false) ruff, to check Python projects
+#   UIPATH_CLI_VERSION, UIPATH_TOOLS_VERSION, UIPATH_RPA_TOOL_VERSION, RUFF_VERSION, CLAUDE_CODE_VERSION  (pins; bump deliberately)
 #
 # An npm version pin alone does not hold for uip: the CLI updates itself and its tools on
 # the first ordinary command of the day, installs a missing tool on first use, and loads
@@ -15,6 +16,7 @@ set -euo pipefail
 UIPATH_CLI_VERSION="${UIPATH_CLI_VERSION:-1.207.0}"
 UIPATH_TOOLS_VERSION="${UIPATH_TOOLS_VERSION:-$UIPATH_CLI_VERSION}"
 UIPATH_RPA_TOOL_VERSION="${UIPATH_RPA_TOOL_VERSION:-1.207.3}"   # released on its own patch line
+RUFF_VERSION="${RUFF_VERSION:-0.17.7}"   # checks Python projects
 CLAUDE_CODE_VERSION="${CLAUDE_CODE_VERSION:-2.1.330}"
 WITH_CLAUDE="${WITH_CLAUDE:-true}"
 
@@ -53,6 +55,7 @@ fi
 
 # Pins the CLI, the tools and the skills as they are now, so it runs after every install.
 freeze() { quiet uip config freeze --output json; echo "uip configuration frozen"; }
+if [[ "${WITH_RUFF:-false}" == "true" ]]; then quiet pipx install "ruff==${RUFF_VERSION}"; ruff --version; fi
 if [[ "$WITH_CLAUDE" != "true" ]]; then freeze; exit 0; fi
 
 echo "::group::Install Claude Code ${CLAUDE_CODE_VERSION}"
