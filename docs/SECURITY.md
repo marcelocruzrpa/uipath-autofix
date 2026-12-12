@@ -2,11 +2,11 @@
 
 ## Data handling
 
-A fault sends Orchestrator data to three places. Decide whether that is acceptable for the processes you map before you turn the pipeline on.
+A fault sends Orchestrator data to up to three places. Decide whether that is acceptable for the processes you map before you turn the pipeline on.
 
 | Where | What | How long |
 |---|---|---|
-| TypeSafe (Jev) | A bounded state: the job's error text, up to 10 error log messages, the last 40 log lines, timings and machine name | Per TypeSafe's terms |
+| TypeSafe (Jev), only when the caller made no decision | A bounded state: the job's error text, up to 10 error log messages, the last 40 log lines, timings and machine name | Per TypeSafe's terms |
 | Anthropic (Claude) | Whatever the diagnosis reads: the captures below and the project source | Per Anthropic's terms |
 | GitHub | The `triage` artifact with the raw captures, the `investigation` and `autofix` artifacts, and the excerpts Claude quotes in the issue or PR | Artifacts 14 days; issues and PRs until deleted |
 
@@ -19,7 +19,7 @@ A fault sends Orchestrator data to three places. Decide whether that is acceptab
 
 ## Security model
 
-- **Webhook payloads are untrusted.**
+- **What a caller sends is untrusted.**
   - They only reach CI scripts through `env:`, never through `${{ }}` in `run:`.
   - The job key and process key are validated before use.
   - Prompts are rendered in Node, never through the shell.

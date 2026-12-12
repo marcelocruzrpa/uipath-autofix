@@ -1,13 +1,13 @@
 # Copy to <uipath-project-repo>/.github/workflows/uipath-autofix.yml
 #
-# The same file works for every way in:
-# - the Cloudflare Worker (repository_dispatch), when Orchestrator reports a faulted job;
-# - a flow that triaged the fault itself and passes its decision (workflow_dispatch with
-#   decided_action), such as FaultTriage;
-# - a person, from Actions → Run workflow, to replay any job key.
+# Started by:
+# - a flow that triaged the fault itself and passes its decision (decided_action), such as
+#   FaultTriage;
+# - a person, from Actions → Run workflow, to replay any job key;
+# - optionally a webhook relay (repository_dispatch), see worker/README.md in the toolkit.
 #
-# Repo setup (docs/SETUP.md, step 5): secrets ANTHROPIC_API_KEY, TYPESAFE_API_KEY,
-# UIPATH_CLIENT_ID, UIPATH_CLIENT_SECRET; variables UIPATH_TENANT (+ UIPATH_AUTHORITY when
+# Repo setup (docs/SETUP.md, step 3): secrets ANTHROPIC_API_KEY, UIPATH_CLIENT_ID,
+# UIPATH_CLIENT_SECRET, and TYPESAFE_API_KEY for runs without decided_action; variables UIPATH_TENANT (+ UIPATH_AUTHORITY when
 # not on cloud.uipath.com); Settings → Actions → General → "Allow GitHub Actions to create
 # and approve pull requests", or a PR_TOKEN secret instead.
 # To stop every run, set the variable AUTOFIX_ENABLED to false.
