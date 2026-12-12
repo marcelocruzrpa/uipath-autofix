@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Read the results of UiPath's checks for one project.
 //   usage: studio-verdict.mjs rpa <project> <analyze exit> <analyze.json> <pack exit> <pack.json>
-//          studio-verdict.mjs <kind> <project> <before> <after>      prefixes of <x>.json, <x>-tokens.json
+//          studio-verdict.mjs <kind> <project> <before> <after>      prefixes of <x>.json, <x>-extra.json
 //   stdout: a short report; exit 0 = passed, 1 = failed
 //
 // The exit code alone is not a verdict: analyze exits 0 with Data.Success true even when a
@@ -48,11 +48,11 @@ export function validationErrors(result) {
   return [line(result.Message) || "validation failed without a message"];
 }
 
-/** `before` and `after` are { result, tokens }: the validator's output and agent-tokens.mjs's. */
+/** `before` and `after` are { result, extra }: the output of the validator and of extra-checks.mjs. */
 export function validationVerdict(kind, project, before, after) {
   const errorsOf = (v) => {
     const errors = validationErrors(v.result);
-    return errors && [...errors, ...(v.tokens ?? [])];
+    return errors && [...errors, ...(v.extra ?? [])];
   };
   const name = `${project === "." ? "the project" : project} (${kind})`;
   const now = errorsOf(after);
@@ -66,14 +66,14 @@ export function validationVerdict(kind, project, before, after) {
   });
   const list = (errors) => errors.slice(0, 30).map((e) => `- ${e}`);
   if (added.length) return { ok: false, text: [`${name}: the fix adds validation errors.`, ...list(added)].join("\n") };
-  const text = [`${name}: validation found no ${now.length ? "new " : ""}errors. It checks the structure, not what the ${kind === "flow" ? "flow" : "agent"} does.`];
+  const text = [`${name}: validation found no ${now.length ? "new " : ""}errors. It checks the structure, not what the project does.`];
   if (now.length) text.push("These errors were there before the fix:", ...list(now));
   return { ok: true, text: text.join("\n") };
 }
 
 if (process.argv[1]?.endsWith("studio-verdict.mjs")) {
   const [, , kind, project, ...rest] = process.argv;
-  const load = (prefix) => ({ result: read(`${prefix}.json`), tokens: read(`${prefix}-tokens.json`) });
+  const load = (prefix) => ({ result: read(`${prefix}.json`), extra: read(`${prefix}-extra.json`) });
   const v = kind === "rpa" ? buildVerdict(project, Number(rest[0]), read(rest[1]), Number(rest[2]), read(rest[3])) : validationVerdict(kind, project, load(rest[0]), load(rest[1]));
   console.log(v.text);
   process.exit(v.ok ? 0 : 1);

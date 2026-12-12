@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { tokenProblems } from "../agent-tokens.mjs";
+import { scriptProblems, tokenProblems, xmlScriptProblems } from "../extra-checks.mjs";
 import { projectsOf } from "../projects.mjs";
 import { buildVerdict as verdict, validationVerdict } from "../studio-verdict.mjs";
 import { bash, git, hasPython, noBash, posix, tempDir, tempFile, tempRepo, TOOLKIT, writeFiles } from "./helpers.mjs";
@@ -28,9 +28,9 @@ describe("build verdict", () => {
 });
 
 describe("validation verdict", () => {
-  const failed = (...errors) => ({ result: { Result: "Failure", Data: { Errors: errors } }, tokens: [] });
-  const ok = { result: { Result: "Success" }, tokens: [] };
-  const flowFailed = { result: { Result: "Failure", Message: "Validation failed for x", Instructions: "Found 1 error(s):\n  - [error] [edges[edge_1]] stale handle\n  - [warning] [x] careful" }, tokens: [] };
+  const failed = (...errors) => ({ result: { Result: "Failure", Data: { Errors: errors } }, extra: [] });
+  const ok = { result: { Result: "Success" }, extra: [] };
+  const flowFailed = { result: { Result: "Failure", Message: "Validation failed for x", Instructions: "Found 1 error(s):\n  - [error] [edges[edge_1]] stale handle\n  - [warning] [x] careful" }, extra: [] };
 
   it("passes when the fix adds no error, and lists the ones that were there", () => {
     assert.equal(validationVerdict("agent", "A", ok, ok).ok, true);
@@ -45,8 +45,8 @@ describe("validation verdict", () => {
     assert.equal(validationVerdict("agent", "A", failed("old"), failed("old", "old")).ok, false);
   });
   it("fails on prompts that are out of step, and on an unreadable result", () => {
-    assert.equal(validationVerdict("agent", "A", ok, { ...ok, tokens: ["messages[0]: contentTokens does not match content"] }).ok, false);
-    assert.equal(validationVerdict("agent", "A", ok, { result: null, tokens: [] }).ok, false);
+    assert.equal(validationVerdict("agent", "A", ok, { ...ok, extra: ["messages[0]: contentTokens does not match content"] }).ok, false);
+    assert.equal(validationVerdict("agent", "A", ok, { result: null, extra: [] }).ok, false);
     assert.equal(validationVerdict("agent", "A", { result: null }, ok).ok, true, "an unreadable original proves nothing against the fix");
   });
 });
@@ -64,6 +64,24 @@ describe("agent prompts", () => {
   });
 });
 
+describe("script syntax", () => {
+  const script = (code) => ({ do: [{ Add: { run: { script: { language: "javascript", code } } } }] });
+  it("parses scripts and expressions without running them", () => {
+    globalThis.ran = false;
+    assert.deepEqual(scriptProblems(script("globalThis.ran = true; const x = await f(); return { x };")), []);
+    assert.equal(globalThis.ran, false);
+    assert.deepEqual(scriptProblems({ set: "${ { ...($input || {}) } }", as: "${$input}", c: "=js:$vars.a?.b > 1", text: "costs $5 {really}", as2: "{ ...$context }" }), []);
+  });
+  it("says where the error is", () => {
+    assert.match(scriptProblems(script("return {;"))[0], /^\/do\/0\/Add\/run\/script\/code: script has a JavaScript syntax error/);
+    assert.match(scriptProblems({ a: { if: "${ 1 + }" } })[0], /^\/a\/if: expression/);
+  });
+  it("reads BPMN attributes and text, with their escapes", () => {
+    assert.deepEqual(xmlScriptProblems('<a b="=js:$vars.x &gt; 1 &amp;&amp; $vars.y === &quot;z&quot;">=js:$vars.t</a>'), []);
+    assert.equal(xmlScriptProblems('<a b="=js:$vars.x &gt;"><c>=js:(1</c></a>').length, 2);
+  });
+});
+
 describe("projects", () => {
   const repo = (files) => ({ has: (p) => Object.hasOwn(files, p.replace(/\\/g, "/")), read: (p) => files[p.replace(/\\/g, "/")] });
   const type = (ProjectType) => JSON.stringify({ ProjectType });
@@ -76,6 +94,9 @@ describe("projects", () => {
     "Flow/1234/agent.json": "{}",
     "Coded/project.uiproj": type("Agent"),
     "App/project.uiproj": type("AppV2"),
+    "B/project.uiproj": type("ProcessOrchestration"),
+    "C/project.uiproj": type("CaseManagement"),
+    "W/project.uiproj": type("Api"),
     "Broken/project.uiproj": "{",
   });
   const of = (...files) => projectsOf(files, fs).map((p) => `${p.kind} ${p.root}`);
@@ -83,6 +104,7 @@ describe("projects", () => {
   it("finds the nearest project and its kind", () => {
     assert.deepEqual(of("Bot/Sub/a.xaml", "Bot/b.xaml", "Help/resources/T/resource.json", "Flow/x.flow", "README.md"), ["rpa Bot", "flow Flow", "agent Help"]);
   });
+  it("knows the other Maestro kinds and API workflows", () => assert.deepEqual(of("B/x.bpmn", "C/caseplan.json", "W/Workflow.json"), ["bpmn B", "case C", "api W"]));
   it("checks the flow around an inline agent too", () => assert.deepEqual(of("Flow/1234/agent.json"), ["flow Flow", "inline-agent Flow/1234"]));
   it("calls what it cannot check unsupported", () => assert.deepEqual(of("Coded/main.py", "App/app.json", "Broken/x.json"), ["unsupported App", "unsupported Broken", "unsupported Coded"]));
   it("takes the repository root", () => assert.deepEqual(projectsOf(["Main.xaml"], repo({ "project.json": "{}" })), [{ kind: "rpa", root: "." }]));
@@ -167,4 +189,21 @@ echo '{"Result":"Success"}'
     assert.match(run(agent("1", "a"), agent("1", "b")), /result=passed/);
     assert.match(run(agent("1", "a"), agent("1", "b", "a")), /contentTokens does not match content\nresult=failed/);
   });
+});
+
+it("validates every BPMN file of a project, and an API workflow under its own file name", { skip: noBash }, () => {
+  const repo = tempRepo({ "B/project.uiproj": '{"ProjectType":"ProcessOrchestration"}\n', "B/a.bpmn": "<a/>\n", "B/b.bpmn": "<b/>\n", "W/project.uiproj": '{"ProjectType":"Api","MainFile":"Price.json"}\n', "W/Price.json": '{"a":1}\n' });
+  writeFiles(repo, { "B/a.bpmn": "<a x='1'/>\n", "W/Price.json": '{"a":2}\n' });
+  const patch = tempFile("fix.patch", git(repo, ["diff", "--binary"]));
+  git(repo, ["checkout", "-q", "--", "."]);
+  const bin = tempDir();
+  const log = tempFile("uip.log", "");
+  writeFileSync(join(bin, "uip"), `#!/usr/bin/env bash\necho "$*" | sed 's# [^ ]*/base/# base/#' >> "$FAKE_LOG"; echo '{"Result":"Success"}'\n`);
+  chmodSync(join(bin, "uip"), 0o755);
+  const r = bash("studio-check.sh", [patch, join(tempDir(), "r.txt")], { cwd: repo, path: bin, env: { TOOLKIT_DIR: TOOLKIT, FAKE_LOG: posix(log), GITHUB_OUTPUT: "", GITHUB_STEP_SUMMARY: "", PROTECTED_PATHS: "" } });
+  assert.match(r.out, /result=passed/, r.out);
+  assert.deepEqual(readFileSync(log, "utf8").trim().split("\n").map((l) => l.replace(" --output json", "")), [
+    "maestro bpmn validate base/B/a.bpmn", "maestro bpmn validate B/a.bpmn", "maestro bpmn validate base/B/b.bpmn", "maestro bpmn validate B/b.bpmn",
+    "api-workflow validate base/W/Price.json", "api-workflow validate W/Price.json",
+  ]);
 });

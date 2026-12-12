@@ -140,13 +140,13 @@ export function checkContent(path, bytes, oldBytes = null) {
   }
   const reasons = [];
   const ext = path.toLowerCase().slice(path.lastIndexOf(".") + 1);
-  if (ext === "json" || ext === "flow") {
+  if (ext === "json" || ext === "flow" || ext === "case") {
     try {
       JSON.parse(content.replace(/^﻿/, ""));
     } catch (e) {
       reasons.push(`invalid JSON: ${e.message}`);
     }
-  } else if (ext === "xaml" || ext === "xml" || ext === "config") {
+  } else if (ext === "xaml" || ext === "xml" || ext === "config" || ext === "bpmn") {
     // XAML never carries a DTD. The pattern gives a clear message; the parser refuses the same.
     if (/<!\s*(DOCTYPE|ENTITY)/i.test(content)) reasons.push("DTD/entity declarations are not allowed");
     else reasons.push(...checkXml(bytes));

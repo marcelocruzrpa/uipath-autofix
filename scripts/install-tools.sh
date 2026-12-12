@@ -2,7 +2,7 @@
 # Install the pinned UiPath CLI and (optionally) Claude Code + the UiPath skills plugin.
 #   WITH_CLAUDE=true|false   (default true)
 #   WITH_RPA=true|false      (default false) the Studio commands, to build RPA projects on Windows
-#   WITH_VALIDATORS=true|false (default false) the agent and Maestro commands, to validate those projects
+#   WITH_VALIDATORS=true|false (default false) the agent, Maestro and API workflow commands, to validate those projects
 #   UIPATH_CLI_VERSION, UIPATH_TOOLS_VERSION, UIPATH_RPA_TOOL_VERSION, CLAUDE_CODE_VERSION  (pins; bump deliberately)
 #
 # An npm version pin alone does not hold for uip: the CLI updates itself and its tools on
@@ -20,7 +20,7 @@ WITH_CLAUDE="${WITH_CLAUDE:-true}"
 
 # gather-evidence.sh and the diagnosis read jobs and traces with these two.
 TOOLS=("orchestrator-tool@${UIPATH_TOOLS_VERSION}" "traces-tool@${UIPATH_TOOLS_VERSION}")
-[[ "${WITH_VALIDATORS:-false}" == "true" ]] && TOOLS+=("agent-tool@${UIPATH_TOOLS_VERSION}" "maestro-tool@${UIPATH_TOOLS_VERSION}")
+[[ "${WITH_VALIDATORS:-false}" == "true" ]] && TOOLS+=("agent-tool@${UIPATH_TOOLS_VERSION}" "maestro-tool@${UIPATH_TOOLS_VERSION}" "api-workflow-tool@${UIPATH_TOOLS_VERSION}")
 [[ "${WITH_RPA:-false}" == "true" ]] && TOOLS+=("rpa-tool@${UIPATH_RPA_TOOL_VERSION}")
 
 export UIPATH_CLI_DISABLE_VERSION_SYNC=1

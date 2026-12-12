@@ -136,15 +136,17 @@ if [[ "${QUEUE_EVIDENCE:-false}" == "true" && -n "$FOLDER_KEY" ]]; then
   node "$HERE/queue-evidence.mjs" "$OUT" || { rm -f "$OUT"/queue-candidates-*; echo "::warning::queue evidence failed"; }
 fi
 
-# Robot logs say little about an agent or a flow. What happened is in the trace, and for a
-# Maestro flow in its incidents; the instance has the job's key.
+# Robot logs say little about an agent or a flow. What happened is in the trace, and for
+# Maestro in its incidents; the instance has the job's key.
 kinds="$(node "$HERE/projects.mjs" --all "${PROJECT_DIR:-.}" | cut -f1)"
-if grep -qE '^(agent|inline-agent|flow)$' <<< "$kinds"; then
+if grep -qE '^(agent|inline-agent|flow|bpmn|case|api)$' <<< "$kinds"; then
   FOLDER=(); if [[ -n "$FOLDER_KEY" ]]; then FOLDER=(--folder-key "$FOLDER_KEY"); fi
   cap traces-spans traces spans get --job-key "$JOB_KEY" "${FOLDER[@]}"
-  if grep -q '^flow$' <<< "$kinds" && [[ -n "$FOLDER_KEY" ]]; then
-    cap flow-incidents maestro flow instances incidents "$JOB_KEY" --folder-key "$FOLDER_KEY"
-  fi
+  for kind in flow bpmn case; do
+    if grep -q "^$kind$" <<< "$kinds" && [[ -n "$FOLDER_KEY" ]]; then
+      cap "$kind-incidents" maestro "$kind" instances incidents "$JOB_KEY" --folder-key "$FOLDER_KEY"
+    fi
+  done
 fi
 
 finish

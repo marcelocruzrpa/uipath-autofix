@@ -17,9 +17,12 @@ export const KINDS = {
   agent: { extensions: [] }, // agent.json and resources/*/resource.json
   "inline-agent": { extensions: [] }, // an agent inside a flow project, without its own project.uiproj
   flow: { extensions: ["flow"] },
+  bpmn: { extensions: ["bpmn"] },
+  case: { extensions: ["case"] }, // caseplan.case, or caseplan.json
+  api: { extensions: [] }, // Workflow.json
 };
 
-const PROJECT_TYPES = { Flow: "flow" };
+const PROJECT_TYPES = { Flow: "flow", ProcessOrchestration: "bpmn", CaseManagement: "case", Api: "api" };
 
 /** Reads the working tree below `root`. Tests pass their own. */
 const disk = (root) => ({
