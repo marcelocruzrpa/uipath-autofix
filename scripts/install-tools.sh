@@ -7,7 +7,7 @@
 # An npm version pin alone does not hold for uip: the CLI updates itself and its tools on
 # the first ordinary command of the day, installs a missing tool on first use, and loads
 # tool packages from the nearest node_modules/@uipath above the current directory. So this
-# script freezes the version, installs the tools up front, and tells the rest of the job
+# script installs the tools up front, freezes the versions, and tells the rest of the job
 # (through $GITHUB_ENV) to load tools from the global install only and install nothing.
 set -euo pipefail
 
@@ -27,10 +27,10 @@ export UIPATH_CLI_DISABLE_VERSION_SYNC=1
 
 echo "::group::Install @uipath/cli@${UIPATH_CLI_VERSION}"
 npm install -g --no-fund --no-audit "@uipath/cli@${UIPATH_CLI_VERSION}"
-# An exact version freezes the CLI and its tools ("uip config set version" help).
-uip config set version "$UIPATH_CLI_VERSION" --output json > /dev/null
+# uip reports a failure on stdout, so it is shown when a call fails.
+quiet() { local out; if ! out="$("$@" 2>&1)"; then echo "::error::'$*' failed"; echo "$out"; exit 1; fi; }
 for tool in "${TOOLS[@]}"; do
-  uip tools install "@uipath/${tool}" --output json > /dev/null
+  quiet uip tools install "@uipath/${tool}" --output json
 done
 uip tools list --output json --output-filter "[].{Name: Name, Version: Version}"
 
@@ -51,7 +51,9 @@ if [[ -n "${GITHUB_ENV:-}" ]]; then
   } >> "$GITHUB_ENV"
 fi
 
-if [[ "$WITH_CLAUDE" != "true" ]]; then exit 0; fi
+# Pins the CLI, the tools and the skills as they are now, so it runs after every install.
+freeze() { quiet uip config freeze --output json; echo "uip configuration frozen"; }
+if [[ "$WITH_CLAUDE" != "true" ]]; then freeze; exit 0; fi
 
 echo "::group::Install Claude Code ${CLAUDE_CODE_VERSION}"
 export DISABLE_AUTOUPDATER=1
@@ -72,4 +74,5 @@ if ! grep -q "uipath@uipath-marketplace" <<<"$plugins"; then
   echo "$plugins"
   exit 1
 fi
+freeze
 echo "::endgroup::"
