@@ -21,7 +21,7 @@ on:
     inputs:
       job_key: { type: string, required: true, description: "Faulted Orchestrator job key (GUID)" }
       process_key: { type: string, required: true, description: "Release.ProcessKey of the faulted job" }
-      signature: { type: string, default: "", description: "Fault signature from the Worker (dedupe)" }
+      signature: { type: string, default: "", description: "Fault signature (dedupe); computed when empty" }
       info: { type: string, default: "", description: "Job.Info from the webhook" }
       robot: { type: string, default: "" }
       folder_id: { type: string, default: "" }

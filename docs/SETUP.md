@@ -3,7 +3,6 @@
 The files name the toolkit `marcelocruzrpa/uipath-autofix`. In a fork, replace it in:
 - `templates/project-caller.yml` (the `uses:` line and `toolkit_repository`)
 - the `toolkit_repository` default in `.github/workflows/uipath-autofix.yml`
-- `PROCESS_REPO_MAP` and `ORCHESTRATOR_BASE_URL` in `worker/wrangler.jsonc`
 
 ## 1. Toolkit repo
 
@@ -33,47 +32,10 @@ The files name the toolkit `marcelocruzrpa/uipath-autofix`. In a fork, replace i
    - Use your own host for `UIPATH_AUTHORITY`, for example `https://staging.uipath.com`, or an Automation Suite URL.
    - This replaces your saved `uip` login on that machine. Run `uip login` again afterwards.
 
-## 3. Cloudflare Worker
-
-```bash
-cd worker
-npx wrangler login
-npx wrangler kv namespace create DEDUPE          # paste the id into wrangler.jsonc
-mkdir -p ../.local                               # gitignored, so it does not exist in a fresh clone
-openssl rand -hex 32 > ../.local/webhook-secret  # keep this file private
-npx wrangler secret put UIPATH_WEBHOOK_SECRET    # paste the same value
-npx wrangler secret put GITHUB_DISPATCH_TOKEN    # fine-grained PAT, see below
-npx wrangler deploy
-curl https://uipath-autofix.<you>.workers.dev/health   # {"ok":true}
-```
-
-- **`GITHUB_DISPATCH_TOKEN`** is a fine-grained PAT with **Repository access** limited to the UiPath project repos, and **Permissions → Contents: Read and write**, which `repository_dispatch` requires. Nothing else.
-- **`PROCESS_REPO_MAP`** maps the Orchestrator process (`Release.ProcessKey`) to `owner/repo`. Faults from unmapped processes are acknowledged and ignored.
-- **`ORCHESTRATOR_BASE_URL`** (optional) enables job deep links in PRs and issues, for example `https://cloud.uipath.com/<org>/<tenant>/orchestrator_`.
-
-## 4. Orchestrator webhook
-
-Run this yourself. It takes the secret, so don't paste the secret into chat:
-
-```bash
-uip or webhooks create "Jev Autofix" \
-  --url "https://uipath-autofix.<you>.workers.dev/uipath/webhook" \
-  --events "job.faulted" \
-  --secret "$(cat .local/webhook-secret)" --output json
-```
-
-On Automation Cloud (verified on the staging cloud, 2026-11-23), Orchestrator signs deliveries in base64, and the Worker reads `Job.Key`, `Job.Info` and `Job.Release.ProcessKey`. `Job.Info` arrives as one line whose head and tail differ from what `uip or jobs get` returns, so the fault signature hashes only the exception line and the workflow frames.
-
-**Optional: confirm the payload shape** on another Orchestrator version or an Automation Suite install:
-1. Set `"LOG_PAYLOAD_SHAPE": "true"` in `wrangler.jsonc`, redeploy, and run `npx wrangler tail`.
-2. Send a test delivery with `uip or webhooks ping <webhook-key>`, then make a test job fault.
-3. Read the logged shape. It lists the payload's keys with value types and no values, and it should include `Job.Key`, `Job.Info` and `Job.Release.ProcessKey`. It also says how the `x-uipath-signature` header is encoded. The Worker accepts hex or base64, with or without `sha256=`, and a rejected delivery logs the encoding it saw.
-4. Set `LOG_PAYLOAD_SHAPE` back to `"false"`.
-
-## 5. Each UiPath project repo
+## 3. Each UiPath project repo
 
 1. Copy `templates/project-caller.yml` to `.github/workflows/uipath-autofix.yml`.
-2. **Secrets:** `ANTHROPIC_API_KEY`, `TYPESAFE_API_KEY`, `UIPATH_CLIENT_ID`, `UIPATH_CLIENT_SECRET`, plus `TOOLKIT_TOKEN` if the toolkit is private. Organization-level secrets work too.
+2. **Secrets:** `ANTHROPIC_API_KEY` always. `UIPATH_CLIENT_ID` and `UIPATH_CLIENT_SECRET` to read the job from Orchestrator. `TYPESAFE_API_KEY` only for runs that ask Jev, which are the ones started without `decided_action`. Plus `TOOLKIT_TOKEN` if the toolkit is private. Organization-level secrets work too.
 3. **Variables:** `UIPATH_TENANT`, plus `UIPATH_AUTHORITY` if you are not on `cloud.uipath.com`. There is no organization variable: for an external application the organization is fixed by its App ID.
 4. **This project's settings** are inputs in the caller:
 
@@ -87,9 +49,9 @@ On Automation Cloud (verified on the staging cloud, 2026-11-23), Orchestrator si
    | `queue_evidence` | false | Add the queue items the job was working on. They are matched by time, because a queue item has no job key. |
 5. **Settings → Actions → General:** enable *Allow GitHub Actions to create and approve pull requests*. To keep it off, add a `PR_TOKEN` secret instead: a fine-grained PAT for the repo with *Pull requests: Read and write* and *Contents: Read* (`gh pr create` reads the default branch). If neither is there, a validated fix is still pushed to its branch and reported in an issue that links to it, so you can open the pull request by hand.
 
-### A flow that triages faults itself
+## 4. Start it from a flow
 
-It starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>/actions/workflows/uipath-autofix.yml/dispatches`) and these inputs:
+A flow that triages faults itself, such as FaultTriage, starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>/actions/workflows/uipath-autofix.yml/dispatches`) and these inputs:
 
 | Input | Needed | What |
 |---|---|---|
@@ -103,9 +65,10 @@ It starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>/actio
 - These inputs appear unredacted in the run log, so leave personal data out of them.
 - The pull request appears on `pr_branch` after the Studio check, so wait 30 minutes or more.
 - No pull request appears when the fix does not build, when the diagnosis finds no code fix, or when the fault is already tracked by another thread. The reason is in an issue or a comment.
+- To stop waiting as soon as that happens, also read the workflow's runs (`GET …/actions/workflows/uipath-autofix.yml/runs`). The run name contains the job key; when its `status` is `completed` and there is no pull request, there will not be one.
 - `TYPESAFE_API_KEY` is not needed for these runs. Without the UiPath secrets, the diagnosis uses only what the caller sent.
 
-## 6. Tune and test
+## 5. Tune and test
 
 1. **Jev thresholds:** run `TYPESAFE_API_KEY=... npm run eval -w triage -- --save eval/answers.json`.
    - Every labeled fixture in `triage/fixtures/` should route as expected. Add `--detail` to see the rule behind each decision.
@@ -114,8 +77,8 @@ It starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>/actio
    - A change to the questions, the state or the Jev model changes the request. The replay then reports the recording as stale: measure the change with a new live run and commit the new answers.
    - **Add fixtures from your own real faults.** Take the `triage` artifact of a run, scrub its identifiers, and record only the new fixture with `--update eval/answers.json`. That mode keeps every answer whose request is unchanged and asks Jev live only for new or stale fixtures, so the other fixtures keep their recorded answers.
    - Fixture 10 is a real fault, scrubbed. Fixtures 01 to 09 are hand-written: their log rows match what `uip or jobs logs` returns, but their error text does not come from real jobs.
-2. **Replay a real fault without the webhook:** in the project repo, go to Actions → *UiPath autofix* → **Run workflow** and enter a faulted job key and process name. Use `force_action` / `force_model` to demo a specific path.
-3. **End to end:** make a job fault in Orchestrator, then watch the Worker log (`wrangler tail`), then the Actions run, then the PR or issue.
+2. **Replay a real fault by hand:** in the project repo, go to Actions → *UiPath autofix* → **Run workflow** and enter a faulted job key and process name. Use `force_action` / `force_model` to demo a specific path.
+3. **End to end:** make a job fault in Orchestrator, then watch the flow, the Actions run, and the PR or issue.
 4. **First Claude runs:**
    - Check the `permission denied` notices in the *Diagnose* step log, and that the log shows the `uipath-troubleshoot` skill being loaded. Claude runs with `--setting-sources user`, so it reads the runner's user settings (where the skills plugin is enabled) and ignores any `.claude/settings` committed in the project repo.
    - The allowlist in `scripts/run-claude.sh` is deliberately narrow: `uip or …`, `uip traces spans get …`, `uip docsai ask …`, and `tee` and `mkdir` under `.local/investigations/`. Widen it only for a specific read-only command the investigation actually needs. Do not add wildcards for `find`, `grep`, `jq` or `uip` as a whole: `find -exec` runs anything, and `uip` also installs packages and runs local code.
@@ -131,7 +94,7 @@ It starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>/actio
   - A fix that does not build adds one repair phase with the same cap, so the ceiling is then $9 on Sonnet and $30 on Opus.
 - **GitHub Actions:** the Studio check runs on Windows, which uses included minutes of a private repo at a higher rate than Linux.
 - **Orchestrator:** 7 API calls per fault (10 with `queue_evidence`), against a tenant budget of 100 per minute. The pipeline never uses `jobs logs --export`, which has a quota of 100 per day.
-- **Dedupe:** identical faults (same process and normalized error) dispatch at most once per `DEDUPE_TTL_SECONDS`, which defaults to 1h. After that, an occurrence that is already tracked only adds a comment, with Jev's routing line and no new Claude run.
+- **Dedupe:** a fault that is already tracked (same process and normalized error) only adds a comment, with no new Claude run.
   - Tracked means an open PR, an open issue, or a fix PR merged in the last 7 days. The fault keeps recurring until the fixed package is deployed, and a new diagnosis of already-fixed source would be paid for nothing.
   - One exception: when the open thread is an issue that only holds a diagnosis and Jev now says `fix`, the fix is attempted once. The issue then gets the `uipath-autofix:fix-attempted` label and is not retried.
   - To get a fresh diagnosis, close the thread first, or run the workflow by hand with `force_action` set.
