@@ -38,13 +38,13 @@ Each UiPath project repo calls the reusable workflow (`.github/workflows/uipath-
 | The fix does not build, or the diagnosis finds no code fix | An issue with the diagnosis and the reason. The flow ends. |
 | The fault is already tracked | A comment on the open PR or issue. Claude does not run, and the flow ends. |
 
-The models and their turn and dollar caps are in `triage/policy.config.json`.
+The models and their turn and dollar caps are in `triage/models.json`.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `triage/` | Evidence, fault signature, decision record and model caps. It also holds a Jev triage of its own, which only runs when no decision is passed, so not with FaultTriage |
+| `triage/` | Reads the evidence, computes the fault signature, records the flow's decision. `models.json` holds the model ids and caps |
 | `scripts/` | CI steps: install tools, log in, gather evidence, run Claude, check and publish the patch |
 | `prompts/`, `schemas/` | Claude Code prompts and output schemas for diagnose and fix |
 | `.github/workflows/uipath-autofix.yml` | The reusable workflow |
@@ -62,10 +62,7 @@ See [docs/SETUP.md](docs/SETUP.md). It covers the toolkit repo, the UiPath Exter
 npm install
 npm test            # unit and script tests (need bash and git; python3 or python for the XML checks)
 npm run typecheck
-TYPESAFE_API_KEY=... npm run eval -w triage -- --save eval/answers.json   # run the fixtures through Jev and record the answers
-TYPESAFE_API_KEY=... npm run eval -w triage -- --update eval/answers.json # ask Jev only about new or changed fixtures
-npm run eval -w triage -- --replay eval/answers.json                      # re-run the policy on recorded answers, no API calls
-npm run build -w triage && node triage/dist/src/cli.js --evidence <raw dir> --project <repo> --dry-run
+npm run build -w triage && node triage/dist/src/cli.js --evidence <raw dir> --project <repo> --action fix --model sonnet
 ```
 
 ## Security and data

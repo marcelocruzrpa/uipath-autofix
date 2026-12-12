@@ -11,8 +11,6 @@ export const EVIDENCE_FILES = {
   job: "jobs-get.json",
   errorLogs: "jobs-logs-error.json",
   fatalLogs: "jobs-logs-fatal.json",
-  logs: "jobs-logs.json",
-  history: "jobs-history.json",
   recentFaults: "jobs-list-faulted.json",
   recentSuccess: "jobs-list-successful.json",
 } as const;
@@ -22,10 +20,7 @@ export interface FaultContext {
   process_key: string;
   signature?: string;
   info?: string;
-  folder_id?: number | string;
-  robot?: string;
-  orchestrator_url?: string;
-  /** What a caller that triaged the fault itself found, one finding per line. */
+  /** What the flow's triage found, one finding per line. */
   triage_notes?: string;
 }
 
@@ -45,8 +40,6 @@ export interface JobSummary {
   info: string;
   /** Process (release) name of the job, or null when the capture does not carry it. */
   process: string | null;
-  /** Fully qualified folder name, or null when the capture does not carry it. */
-  folder: string | null;
   created_at: string | null;
   ended_at: string | null;
 }
@@ -56,11 +49,8 @@ export interface Evidence {
   job: Json | null;
   /** Error and Fatal rows: `--level` is an exact match, so they arrive as two captures. */
   errorLogs: LogEntry[];
-  logs: LogEntry[];
-  history: Json[];
   recentFaults: JobSummary[];
   recentSuccess: JobSummary[];
-  missing: string[];
 }
 
 export interface RepoFacts {
@@ -79,7 +69,7 @@ export interface ActivityLocation {
   files: string[];
 }
 
-/** uip wraps every response as {Result, Code, Data, Pagination?}; fixtures may also be bare. */
+/** uip wraps every response as {Result, Code, Data, Pagination?}; tests may pass it bare. */
 export function unwrap(raw: unknown): unknown {
   if (raw && typeof raw === "object" && "Data" in raw && "Result" in raw) {
     return (raw as { Data: unknown }).Data;
@@ -135,8 +125,6 @@ function toJobSummary(raw: Json): JobSummary {
     info: str(pick(raw, "Info")),
     // `uip or jobs list` names it ProcessName in its curated rows and ReleaseName with --all-fields.
     process: str(pick(raw, "ProcessName", "ReleaseName")) || null,
-    // Only the list rows carry the folder name; `uip or jobs get` has just its id and key.
-    folder: str(pick(raw, "Folder", "OrganizationUnitFullyQualifiedName")) || null,
     created_at: (pick(raw, "CreationTime") as string | undefined) ?? null,
     ended_at: (pick(raw, "EndTime") as string | undefined) ?? null,
   };
@@ -150,16 +138,9 @@ function asArray(v: unknown): Json[] {
   return Array.isArray(v) ? (v.filter((x) => x && typeof x === "object") as Json[]) : [];
 }
 
-/** Build Evidence from in-memory raw captures (used by fixtures and by loadEvidence). */
+/** Build Evidence from in-memory raw captures (used by tests and by loadEvidence). */
 export function evidenceFromRaw(raw: Partial<Record<keyof typeof EVIDENCE_FILES, unknown>>): Evidence {
-  const missing: string[] = [];
-  const get = (k: keyof typeof EVIDENCE_FILES): unknown => {
-    if (raw[k] === undefined) {
-      missing.push(EVIDENCE_FILES[k]);
-      return undefined;
-    }
-    return unwrap(raw[k]);
-  };
+  const get = (k: keyof typeof EVIDENCE_FILES): unknown => (raw[k] === undefined ? undefined : unwrap(raw[k]));
   const context = get("context") as FaultContext | undefined;
   if (!context?.job_key || !context.process_key) {
     throw new Error("context.json must contain job_key and process_key");
@@ -169,11 +150,8 @@ export function evidenceFromRaw(raw: Partial<Record<keyof typeof EVIDENCE_FILES,
     context,
     job: job && typeof job === "object" && !Array.isArray(job) ? (job as Json) : null,
     errorLogs: [...asArray(get("errorLogs")), ...asArray(get("fatalLogs"))].map(toLogEntry),
-    logs: asArray(get("logs")).map(toLogEntry),
-    history: asArray(get("history")),
     recentFaults: asArray(get("recentFaults")).map(toJobSummary),
     recentSuccess: asArray(get("recentSuccess")).map(toJobSummary),
-    missing,
   };
 }
 

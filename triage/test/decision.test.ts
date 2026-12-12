@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+import { decide, loadModels, parseAction, tierOf } from "../src/decision.js";
+
+const models = loadModels();
+const here = { project_found: true, workflow_missing_from_repo: false };
+
+describe("decision", () => {
+  it("keeps our model ids and caps, whatever id the flow names", () => {
+    expect(tierOf("claude-opus-5-5")).toBe("opus");
+    expect(tierOf("sonnet")).toBe("sonnet");
+    expect(decide({ action: "fix", tier: tierOf("claude-opus-9-9") }, here, models)).toMatchObject({ action: "fix", model: models.opus.id, max_turns: models.opus.maxTurns, budget_usd: models.opus.budgetUsd, changed_because: null });
+  });
+
+  it("refuses another model family or action", () => {
+    for (const m of ["gpt-9", "claude-haiku-5-5", "opus; rm -rf", "sonnet\nx=1", "", undefined]) expect(() => tierOf(m), String(m)).toThrow(/invalid model/);
+    for (const a of ["skip", "fix\nx=1", "", undefined]) expect(() => parseAction(a), String(a)).toThrow(/invalid action/);
+  });
+
+  it("does not fix source that is not in this repository", () => {
+    expect(decide({ action: "fix", tier: "sonnet" }, { ...here, project_found: false }, models)).toMatchObject({ action: "investigate", changed_because: expect.stringMatching(/no UiPath project/) });
+    expect(decide({ action: "fix", tier: "sonnet" }, { ...here, workflow_missing_from_repo: true }, models)).toMatchObject({ action: "investigate", changed_because: expect.stringMatching(/not in this repository/) });
+    expect(decide({ action: "investigate", tier: "sonnet" }, { ...here, project_found: false }, models).changed_because).toBeNull();
+  });
+});

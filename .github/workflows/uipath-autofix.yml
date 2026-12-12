@@ -10,7 +10,7 @@
 #   job's artifact, stages the patch itself and judges what git actually staged, and keeps
 #   the triage decision only when it matches the hash the triage job reported.
 # - The UiPath External Application has read-only scopes.
-# - Personal data is removed from the evidence before Jev, Claude or an artifact gets it.
+# - Personal data is removed from the evidence before Claude or an artifact gets it.
 # - A fix that does not build never becomes a pull request.
 # - A fault that is already tracked (an open PR or issue, or a fix merged in the last days)
 #   gets a comment, not another Claude run.
@@ -21,20 +21,13 @@ on:
     inputs:
       job_key: { type: string, required: true, description: "Faulted Orchestrator job key (GUID)" }
       process_key: { type: string, required: true, description: "Release.ProcessKey of the faulted job" }
-      signature: { type: string, default: "", description: "Fault signature (dedupe); computed when empty" }
-      info: { type: string, default: "", description: "Error text of the faulted job (Job.Info)" }
-      robot: { type: string, default: "" }
-      folder_id: { type: string, default: "" }
-      orchestrator_url: { type: string, default: "" }
-      force_action: { type: string, default: "", description: "Override Jev: skip | investigate | fix" }
-      force_model: { type: string, default: "", description: "Override Jev: sonnet | opus" }
-      # A caller that triaged the fault itself (the FaultTriage flow) passes its decision, and
-      # Jev is not asked. Unlike force_*, a fault that is already tracked still gets no new run.
-      decided_action: { type: string, default: "", description: "The caller's decision: skip | investigate | fix" }
-      decided_model: { type: string, default: "", description: "The caller's model choice: sonnet | opus, or a model id of either" }
-      log_tail: { type: string, default: "", description: "Last robot log lines, from the caller" }
-      triage_notes: { type: string, default: "", description: "What the caller's triage found, one finding per line" }
-      pr_branch: { type: string, default: "", description: "Branch the caller waits for: fix/<name> or autofix/<name>" }
+      # What the FaultTriage flow decided and saw.
+      decided_action: { type: string, required: true, description: "fix | investigate" }
+      decided_model: { type: string, required: true, description: "sonnet | opus, or a model id of either" }
+      info: { type: string, required: true, description: "Error text of the faulted job (Job.Info)" }
+      log_tail: { type: string, default: "", description: "Last robot log lines" }
+      triage_notes: { type: string, default: "", description: "What the flow's triage found, one finding per line" }
+      pr_branch: { type: string, default: "", description: "Branch the flow waits for: fix/<name> or autofix/<name>" }
       # Per-project settings
       enabled: { type: boolean, default: true, description: "Kill switch" }
       max_per_day: { type: number, default: 20, description: "New PRs and issues in 24 hours before runs stop; 0 = no limit" }
@@ -48,8 +41,7 @@ on:
       toolkit_ref: { type: string, default: "v1" }
     secrets:
       ANTHROPIC_API_KEY: { required: true }
-      TYPESAFE_API_KEY: { required: false, description: "Needed unless the caller passes decided_action" }
-      UIPATH_CLIENT_ID: { required: false, description: "Needed unless the caller passes decided_action and info" }
+      UIPATH_CLIENT_ID: { required: false, description: "To read the job; without it the diagnosis uses only what the flow sent" }
       UIPATH_CLIENT_SECRET: { required: false }
       PR_TOKEN: { required: false, description: "Token with Pull requests: write, where Actions may not create pull requests" }
       TOOLKIT_TOKEN: { required: false, description: "Read token for a private toolkit repo" }
@@ -59,7 +51,6 @@ permissions: {}
 env:
   JOB_KEY: ${{ inputs.job_key }}
   PROCESS_KEY: ${{ inputs.process_key }}
-  ORCHESTRATOR_URL: ${{ inputs.orchestrator_url }}
   UIPATH_TENANT: ${{ inputs.uipath_tenant }}
   UIPATH_AUTHORITY: ${{ inputs.uipath_authority }}
   UIPATH_ACCESS: ${{ secrets.UIPATH_CLIENT_ID != '' && secrets.UIPATH_CLIENT_SECRET != '' && inputs.uipath_tenant != '' }}
@@ -81,14 +72,13 @@ jobs:
       issues: read
       pull-requests: read
     outputs:
-      action: ${{ steps.jev.outputs.action }}
-      tier: ${{ steps.jev.outputs.tier }}
-      model: ${{ steps.jev.outputs.model }}
-      max_turns: ${{ steps.jev.outputs.max_turns }}
-      budget_usd: ${{ steps.jev.outputs.budget_usd }}
-      reason: ${{ steps.jev.outputs.reason }}
-      signature: ${{ steps.jev.outputs.signature }}
-      decision_sha256: ${{ steps.jev.outputs.decision_sha256 }}
+      action: ${{ steps.decide.outputs.action }}
+      tier: ${{ steps.decide.outputs.tier }}
+      model: ${{ steps.decide.outputs.model }}
+      max_turns: ${{ steps.decide.outputs.max_turns }}
+      budget_usd: ${{ steps.decide.outputs.budget_usd }}
+      signature: ${{ steps.decide.outputs.signature }}
+      decision_sha256: ${{ steps.decide.outputs.decision_sha256 }}
       existing: ${{ steps.existing.outputs.existing }}
       fix_attempted: ${{ steps.existing.outputs.fix_attempted }}
       limited: ${{ steps.limit.outputs.limited }}
@@ -109,7 +99,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22 }
 
-      - name: Build Jev triage
+      - name: Build triage
         working-directory: toolkit
         run: npm ci --workspace triage --no-fund --no-audit && npm run build -w triage
 
@@ -127,30 +117,21 @@ jobs:
       - name: Gather evidence
         run: bash toolkit/scripts/gather-evidence.sh project/.local/investigations/raw
         env:
-          FAULT_SIGNATURE: ${{ inputs.signature }}
           FAULT_INFO: ${{ inputs.info }}
-          FAULT_ROBOT: ${{ inputs.robot }}
-          FOLDER_ID: ${{ inputs.folder_id }}
           LOG_TAIL: ${{ inputs.log_tail }}
           TRIAGE_NOTES: ${{ inputs.triage_notes }}
-          DECIDED_ACTION: ${{ inputs.decided_action }}
           TRIAGE_CLI: toolkit/triage/dist/src/cli.js
 
-      - name: Decide (fix or not? which model?)
-        id: jev
+      - name: Take over the flow's decision
+        id: decide
         run: >-
           node toolkit/triage/dist/src/cli.js
           --evidence project/.local/investigations/raw
           --project project
           --out project/.autofix/decision.json
-          --force-action "$FORCE_ACTION"
-          --force-model "$FORCE_MODEL"
-          --decided-action "$DECIDED_ACTION"
-          --decided-model "$DECIDED_MODEL"
+          --action "$DECIDED_ACTION"
+          --model "$DECIDED_MODEL"
         env:
-          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
-          FORCE_ACTION: ${{ inputs.force_action }}
-          FORCE_MODEL: ${{ inputs.force_model }}
           DECIDED_ACTION: ${{ inputs.decided_action }}
           DECIDED_MODEL: ${{ inputs.decided_model }}
 
@@ -160,21 +141,21 @@ jobs:
       # package is deployed, the same fault keeps arriving.
       - name: Is this fault already tracked?
         id: existing
-        if: steps.jev.outputs.action == 'investigate' || steps.jev.outputs.action == 'fix'
+        if: steps.decide.outputs.action == 'investigate' || steps.decide.outputs.action == 'fix'
         continue-on-error: true   # a failed lookup means "not tracked": Claude runs as before
         run: bash toolkit/scripts/find-thread.sh
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          SIGNATURE: ${{ steps.jev.outputs.signature }}
+          SIGNATURE: ${{ steps.decide.outputs.signature }}
           MERGED_WITHIN_DAYS: ${{ inputs.merged_within_days }}
 
-      # Many different faults at once. A run forced by hand is not held back.
+      # Many different faults at once.
       - name: Is the daily limit reached?
         id: limit
         if: >-
-          inputs.force_action == '' && steps.existing.outputs.existing == ''
-          && (steps.jev.outputs.action == 'investigate' || steps.jev.outputs.action == 'fix')
+          steps.existing.outputs.existing == ''
+          && (steps.decide.outputs.action == 'investigate' || steps.decide.outputs.action == 'fix')
         run: bash toolkit/scripts/daily-limit.sh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -196,15 +177,13 @@ jobs:
   claude:
     name: Claude ${{ needs.triage.outputs.tier }} · ${{ needs.triage.outputs.action }}
     needs: triage
-    # Skipped when the fault is already tracked, unless the run was forced by hand. One
-    # exception: an issue that only holds a diagnosis does not block a later `fix` decision.
+    # Skipped when the fault is already tracked. One exception: an issue that only holds a diagnosis does not block a later `fix` decision.
     # That fix is attempted once, and `publish` then labels the issue so it is not repeated.
     if: >-
       (needs.triage.outputs.action == 'investigate' || needs.triage.outputs.action == 'fix')
       && needs.triage.outputs.limited != 'true'
       && (
-        inputs.force_action != ''
-        || needs.triage.outputs.existing == ''
+        needs.triage.outputs.existing == ''
         || (needs.triage.outputs.action == 'fix'
             && startsWith(needs.triage.outputs.existing, 'issue:')
             && needs.triage.outputs.fix_attempted != 'true')
@@ -223,7 +202,6 @@ jobs:
       MODEL: ${{ needs.triage.outputs.model }}
       MAX_TURNS: ${{ needs.triage.outputs.max_turns }}
       BUDGET_USD: ${{ needs.triage.outputs.budget_usd }}
-      ROUTING_REASON: ${{ needs.triage.outputs.reason }}
     steps:
       - name: Checkout project
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

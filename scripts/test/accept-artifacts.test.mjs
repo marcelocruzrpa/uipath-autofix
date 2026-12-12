@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { bash, noBash, tempDir, writeFiles } from "./helpers.mjs";
 
-const TRUSTED = '{"decision":{"reason":"needs_code_fix 0.91 → fix · sonnet"}}\n';
+const TRUSTED = '{"decision":{"reason":"fix · sonnet"}}\n';
 const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 
 function accept({ hash, trusted = TRUSTED }) {

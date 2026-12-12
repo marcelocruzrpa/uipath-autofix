@@ -28,4 +28,4 @@ jobs:
           bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/914e7df21a07ef503a81201c76d2b11c789d3fca/scripts/download-actionlint.bash) 1.7.12
           ./actionlint -color .github/workflows/*.yml templates/project-caller.yml
       - name: Prompt/schema files are valid
-        run: for f in schemas/*.json triage/policy.config.json; do node -e 'JSON.parse(require("fs").readFileSync(process.argv[1]))' "$f"; done
+        run: for f in schemas/*.json triage/models.json; do node -e 'JSON.parse(require("fs").readFileSync(process.argv[1]))' "$f"; done

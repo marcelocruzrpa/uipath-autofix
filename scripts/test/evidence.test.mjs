@@ -1,4 +1,4 @@
-// The evidence step decides what Jev, Claude and the uploaded artifacts get to see.
+// The evidence step decides what Claude and the uploaded artifacts get to see.
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import { hasCredential, redact, text } from "../lib/scrub.mjs";
 import { correlate } from "../queue-evidence.mjs";
 import { isSensitiveKey, scrub } from "../scrub-evidence.mjs";
-import { bash, fakeGh, noBash, posix, tempDir } from "./helpers.mjs";
+import { bash, fakeGh, noBash, posix, tempDir, tempFile } from "./helpers.mjs";
 
 const JOB = "a1000000-0000-4000-8000-000000000001";
 
@@ -55,17 +55,22 @@ function fakeUip(answers) {
   chmodSync(join(dir, "uip"), 0o755);
   return dir;
 }
+const INFO = "Date '2026-12-10' was not valid for jo@example.com";
+// Stands in for the built triage CLI: the signature shows which text it was given.
+const fakeTriage = posix(tempFile("cli.mjs", `import { readFileSync } from "node:fs";
+const c = JSON.parse(readFileSync(process.argv[3] + "/context.json", "utf8"));
+process.stdout.write(c.info.includes("jo@example.com") ? "abc123def456" : "000000000000");
+`));
 function gather(answers, env = {}) {
   const dir = join(tempDir(), "raw");
   const uip = fakeUip(answers);
   const r = bash("gather-evidence.sh", [dir], {
     path: uip,
-    env: { JOB_KEY: JOB, PROCESS_KEY: "InvoiceEntry", FAKE_UIP: posix(uip), FAULT_INFO: "", FAULT_SIGNATURE: "abc123def456", FOLDER_ID: "", ORCHESTRATOR_URL: "", LOG_TAIL: "", DECIDED_ACTION: "", UIPATH_ACCESS: "true", QUEUE_EVIDENCE: "false", TRIAGE_CLI: "", ...env },
+    env: { JOB_KEY: JOB, PROCESS_KEY: "InvoiceEntry", FAKE_UIP: posix(uip), FAULT_INFO: INFO, LOG_TAIL: "Error: boom for jo@example.com", TRIAGE_NOTES: "", UIPATH_ACCESS: "true", QUEUE_EVIDENCE: "false", TRIAGE_CLI: fakeTriage, ...env },
   });
   const files = existsSync(dir) ? readdirSync(dir) : [];
   return { code: r.code, out: r.out, files, all: files.map((f) => readFileSync(join(dir, f), "utf8")).join("\n"), json: (f) => JSON.parse(readFileSync(join(dir, f), "utf8")) };
 }
-const decided = { DECIDED_ACTION: "fix", FAULT_INFO: "Date '2026-12-10' was not valid for jo@example.com", LOG_TAIL: "Error: boom for jo@example.com" };
 
 describe("gather-evidence.sh", { skip: noBash }, () => {
   it("redacts every capture before it ends", () => {
@@ -75,23 +80,26 @@ describe("gather-evidence.sh", { skip: noBash }, () => {
     assert.match(r.json("jobs-get.json").Data.Info, /failed for \[EMAIL\]/);
   });
 
-  it("uses the caller's evidence when there is no UiPath login", () => {
-    const r = gather({}, { ...decided, UIPATH_ACCESS: "false" });
+  it("uses the flow's evidence when there is no UiPath login", () => {
+    const r = gather({}, { UIPATH_ACCESS: "false" });
     assert.equal(r.code, 0, r.out);
     assert.deepEqual(r.files.sort(), ["caller-evidence.json", "context.json"]);
     assert.equal(r.json("caller-evidence.json").log_tail, "Error: boom for [EMAIL]");
   });
 
-  it("uses the caller's evidence when the job cannot be read", () => {
-    const r = gather({}, decided);
+  it("uses the flow's evidence when the job cannot be read", () => {
+    const r = gather({});
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /Could not read job/);
   });
 
-  it("stops without a login or a readable job when the caller sent no decision", () => {
-    assert.equal(gather({}, { UIPATH_ACCESS: "false", FAULT_INFO: "x" }).code, 1);
-    assert.equal(gather({}, { FAULT_INFO: "x" }).code, 1);
+  it("computes the signature from the original text, before the redaction", () => {
+    const c = gather({}, { UIPATH_ACCESS: "false" }).json("context.json");
+    assert.equal(c.signature, "abc123def456");
+    assert.match(c.info, /\[EMAIL\]/);
   });
+
+  it("stops without the error text", () => assert.notEqual(gather({}, { FAULT_INFO: "" }).code, 0));
 
   it("never leaves the raw queue listings behind", () => {
     const FolderKey = "b2000000-0000-4000-8000-000000000002";
