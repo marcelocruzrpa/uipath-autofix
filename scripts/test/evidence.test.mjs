@@ -30,6 +30,13 @@ describe("redaction", () => {
     assert.deepEqual(out.Data, { Key: JOB, State: "Faulted", InputArguments: '{"in_Name":"[REDACTED]","in_Dry":true}', SpecificContent: { Email: "[REDACTED]", N: "[REDACTED]" }, OutputArguments: "[REDACTED]" });
   });
 
+  it("looks inside JSON that is packed into a text, as in the attributes of a trace span", () => {
+    const Attributes = JSON.stringify({ status: "Faulted", error: "failed for jo@example.com", output: { name: "Jo Berg" }, nested: JSON.stringify({ customerName: "Jo Berg", step: 3 }) });
+    const out = JSON.parse(scrub({ Attributes }).Attributes);
+    assert.deepEqual(out, { status: "Faulted", error: "failed for [EMAIL]", output: { name: "[REDACTED]" }, nested: '{"customerName":"[REDACTED]","step":3}' });
+    assert.equal(scrub("[Error] not JSON, jo@example.com"), "[Error] not JSON, [EMAIL]");
+  });
+
   it("matches short sensitive words only as whole words", () => {
     for (const k of ["ApplicantSSN", "customerName", "Pin", "vat_number", "AccessToken"]) assert.equal(isSensitiveKey(k), true, k);
     for (const k of ["ProcessingExceptionType", "StartProcessing", "SyntaxError", "ReleaseName", "HostMachineName", "Info", "Reference", "Key"]) assert.equal(isSensitiveKey(k), false, k);

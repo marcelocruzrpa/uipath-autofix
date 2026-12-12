@@ -47,8 +47,20 @@ function blankPayload(value) {
   }
 }
 
+/** A text that is itself JSON, such as a trace span's Attributes, hides its keys: look inside. */
+function scrubText(text) {
+  if (/^\s*[{[]/.test(text)) {
+    try {
+      return JSON.stringify(scrub(JSON.parse(text)));
+    } catch {
+      /* not JSON after all */
+    }
+  }
+  return redact(text);
+}
+
 export function scrub(node) {
-  if (typeof node === "string") return redact(node);
+  if (typeof node === "string") return scrubText(node);
   if (Array.isArray(node)) return node.map(scrub);
   if (!node || typeof node !== "object") return node;
   return Object.fromEntries(

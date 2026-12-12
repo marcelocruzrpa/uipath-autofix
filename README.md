@@ -1,6 +1,6 @@
 # UiPath Autofix
 
-A faulted UiPath job becomes a pull request with a fix that builds.
+A faulted UiPath job becomes a pull request with a fix that passes UiPath's own checks.
 
 This is the one fix Action for all UiPath project repos. Each project repo holds only a short caller workflow; the logic lives here. The **FaultTriage** Maestro flow starts it, and nothing else does.
 
@@ -11,9 +11,9 @@ flowchart TD
     F -->|code fix| A
     subgraph A ["This Action, in the project repo"]
         direction LR
-        A1[Triage] --> A2[Claude Code] --> A3[Windows build] --> A4[Publish]
+        A1[Triage] --> A2[Claude Code] --> A3[Project check] --> A4[Publish]
     end
-    A -->|the fix builds| P[Pull request, approved in Action Center]
+    A -->|the fix passes| P[Pull request, approved in Action Center]
     A -->|no working fix| I[Issue]
     A -->|already tracked| C[Comment]
 ```
@@ -22,25 +22,30 @@ flowchart TD
 
 | Result | On GitHub | In the flow |
 |---|---|---|
-| The fix builds | A pull request with the root cause, the change, the build result and the cost | Asks the owner for approval, then merges |
-| The fix does not build, or the cause is not in the code | An issue with the diagnosis and the reason | Ends |
+| The fix passes the check | A pull request with the root cause, the change, the check result and the cost | Asks the owner for approval, then merges |
+| The fix does not pass, or the cause is not in the code | An issue with the diagnosis and the reason | Ends |
 | The fault already has an open PR or issue | A comment there. Claude does not run | Ends |
 
-In our runs on a small RPA project, a fix took 5 to 10 minutes and about $0.30 with Sonnet. Most of the time is the Windows build.
+In our test runs on small projects, all with Sonnet, an RPA fix took 5 to 10 minutes and about $0.30, mostly for the Windows build. An agent or a flow took about 2 minutes and $0.20.
 
 ## What it can fix
 
-Projects with a `project.json`: XAML and coded workflows. The fix has to be in files of these types: `xaml`, `cs`, `vb`, `json`, `xml`, `config`, `csv`, `txt`, `md`.
+| Project | What a fix can change | Check before the pull request |
+|---|---|---|
+| RPA: XAML and coded workflows | Workflows and code | Analyze and pack, on Windows |
+| Low-code agent | Prompts, settings, schemas and resources | `uip agent validate` |
+| Maestro flow | Scripts, expressions and inputs of existing nodes | `uip maestro flow validate` |
 
-Maestro flows, agents and other project types are not supported yet. A fault in such a repo gets a diagnosis in an issue, not a fix.
-
-The build proves that the project compiles and packs. CI never runs the process, so the person who approves has to judge whether the behaviour is right.
+- **An RPA build proves that the project compiles. Validation is weaker:** it checks the structure and the syntax of scripts, not whether a prompt or a rule is right. Nothing runs the process in CI, so the person who approves has to judge the behaviour.
+- A flow that needs a new node or a new connection gets an issue that describes the change.
+- A project may already have validation errors. Only errors that the fix adds count, and the pull request lists the old ones.
+- Other kinds of project, such as coded agents in Python, BPMN processes and coded apps, get a diagnosis in an issue.
 
 ## How it works
 
 1. **Triage.** Reads the job, its logs and its recent history with a read-only UiPath app, and removes personal data. It records the flow's decision and checks whether the fault is already tracked. If the job cannot be read, the error and logs the flow sent are enough to go on.
-2. **Claude Code.** Runs in a job with no write access. It finds the root cause with the `uipath-troubleshoot` skill, then edits the project with `uipath-rpa`. The edit phase has no shell.
-3. **Studio check.** Builds each changed project with `uip rpa analyze` and `uip rpa pack`. If that fails, Claude gets one attempt to repair the fix.
+2. **Claude Code.** Runs in a job with no write access. It finds the root cause with the `uipath-troubleshoot` skill, then edits the project with the skill for its type. The edit phase has no shell.
+3. **Project check.** Runs UiPath's own check for each changed project. If that fails, Claude gets one attempt to repair the fix.
 4. **Publish.** The only job that can write. It checks every staged file before it opens the pull request.
 
 ## Add a project
@@ -67,11 +72,11 @@ Details: [docs/SECURITY.md](docs/SECURITY.md).
 | Path | What |
 |---|---|
 | `.github/workflows/uipath-autofix.yml` | The reusable workflow |
-| `.github/workflows/_validate.yml` | The Studio check on Windows |
+| `.github/workflows/_validate.yml` | The project check: Windows for RPA, Linux for the rest |
 | `templates/project-caller.yml` | The caller to copy into a project repo |
 | `triage/` | Evidence, fault signature and decision. `models.json` holds the model ids and the turn and dollar caps |
 | `scripts/` | The steps of the workflow, with their tests |
-| `prompts/`, `schemas/` | What Claude is asked, and the shape of its answers |
+| `prompts/`, `schemas/` | What Claude is asked, and the shape of its answers. `project-rules.md` has the rules per kind of project |
 | `docs/` | Setup and security |
 
 ```bash
