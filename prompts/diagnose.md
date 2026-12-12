@@ -2,6 +2,10 @@ UiPath Orchestrator job `{{JOB_KEY}}` of process `{{PROCESS_KEY}}` faulted. Find
 
 Use the **`uipath:uipath-troubleshoot`** skill through the Skill tool. It owns evidence collection, playbook routing and the verification checklist. The job key is your anchor, and the project source is the current directory. Its raw captures directory `.local/investigations/raw/` is already populated for this job.
 
+{{UIPATH_STATUS}}
+
+If `caller-evidence.json` is there, it holds the error and the last log lines as the caller saw them. Use it as evidence, and prefer the `uip` captures where both exist.
+
 Routing context from TypeSafe Jev (a fast classifier): {{ROUTING_REASON}}
 Treat it as a prior, not as evidence. Your conclusion must rest on the correlated evidence the skill gathers.
 

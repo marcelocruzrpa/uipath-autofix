@@ -5,7 +5,8 @@
 //     comment-merged       the comment for a fix PR that is already merged
 //     title                one plain line for the PR/issue title and the commit subject
 //     diagnosis-summary    Markdown for the Actions run summary
-//   env:   SIGNATURE, RUN_URL, JOB_KEY, PROCESS_KEY, ORCHESTRATOR_URL, TIER
+//   env:   SIGNATURE, RUN_URL, JOB_KEY, PROCESS_KEY, ORCHESTRATOR_URL, TIER, STUDIO
+//          (passed | failed | skipped: the Studio check's result, from the job output)
 //
 // decision.json is written by the triage job and is printed as trusted Markdown: the
 // workflow verifies its hash before this script runs (accept-artifacts.sh). Every other
@@ -31,7 +32,11 @@ const dx = obj(read("diagnose.json"));
 const dxRun = obj(read("diagnose-run.json"));
 const fix = obj(read("fix.json"));
 const fixRun = obj(read("fix-run.json"));
+const repair = obj(read("repair.json"));
+const repairRun = obj(read("repair-run.json"));
 const validation = read("validation.txt");
+// The report quotes compiler messages about code the model wrote, so it is scrubbed too.
+const studioReport = read("studio.txt");
 const e = process.env;
 const sig = e.SIGNATURE || "";
 // The URL arrives with the webhook payload, so it is checked before it goes into a link.
@@ -134,13 +139,42 @@ if (kind === "pr" && fix) {
   for (const c of list(fix.caveats)) out(`- ⚠️ ${text(c)}`);
   out();
 }
-if (kind === "issue" && typeof validation === "string" && /rejected|not well-formed|invalid JSON|not allowed/.test(validation)) {
+if (kind === "pr" && repair) {
+  out("### Repaired once");
+  out("The first version of this fix did not build.");
+  out(text(repair.summary));
+  for (const c of list(repair.caveats)) out(`- ⚠️ ${text(c)}`);
+  out();
+}
+const fenced = (s) => {
+  out("```");
+  // File names and messages in here come from the patch, so keep them from closing the fence.
+  out(text(s.trim().slice(0, 3000)).replace(/`/g, "'"));
+  out("```");
+};
+if (kind === "pr") {
+  out("### Build");
+  if (e.STUDIO === "passed") out("✅ `uip rpa analyze` and `uip rpa pack` passed.");
+  else out("⚠️ Not built: no changed file belongs to a project with a `project.json`.");
+  if (e.STUDIO === "passed" && typeof studioReport === "string" && studioReport.trim()) fenced(studioReport);
+  out();
+}
+const rejected = typeof validation === "string" && /rejected|not well-formed|invalid JSON|not allowed/.test(validation);
+if (kind === "issue" && !rejected && fix && e.STUDIO !== "passed" && e.STUDIO !== "skipped") {
+  out("### Why there is no PR");
+  if (e.STUDIO === "failed") {
+    out(`A fix was written${repair ? " and repaired once" : ""}, but the project does not build with it:`);
+    fenced(typeof studioReport === "string" && studioReport.trim() ? studioReport : "(no report: see the run log)");
+  } else {
+    out("A fix was written, but the Studio check did not finish, so nobody knows whether it builds. See the run log.");
+  }
+  out("The patch is in the run's `autofix` artifact (`fix.patch`).");
+  out();
+}
+if (kind === "issue" && rejected) {
   out("### Why there is no PR");
   out("A fix was attempted but failed validation:");
-  out("```");
-  // File names and parser messages in here come from the patch, so keep them from closing the fence.
-  out(text(validation.trim().slice(0, 3000)).replace(/`/g, "'"));
-  out("```");
+  fenced(validation);
   out();
 }
 
@@ -152,6 +186,7 @@ if (typeof triage?.summary_md === "string") {
 const runs = [
   ["diagnose", dxRun],
   ["fix", fixRun],
+  ["repair", repairRun],
 ].filter(([, r]) => r);
 if (runs.length) {
   out("#### Claude Code cost");
@@ -169,7 +204,7 @@ if (runs.length) {
 
 out(
   kind === "pr"
-    ? "_This PR was generated automatically from Orchestrator evidence. UiPath Studio validation did not run in CI, so validate in Studio before merging._"
+    ? `_This PR was generated automatically from Orchestrator evidence. ${e.STUDIO === "passed" ? "It builds, but the process was not run: check the behaviour before merging." : "It was not built in CI, so validate it before merging."}_`
     : "_Opened automatically by UiPath Autofix. No source change was proposed as a PR._",
 );
 emit(lines.join("\n") + "\n");

@@ -34,19 +34,46 @@ const CREDENTIALS = [
   ],
 ];
 
+const GUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+
 /**
- * Defense in depth: the text is published (possibly to a public repo) and part of it was
- * written by a model that read untrusted robot logs. Strip anything that looks like a
- * credential before it leaves the runner.
+ * Personal data that robots write into log messages ("Record 7 of 7: jo@example.com ...").
+ * Each pattern is high-precision on purpose: over-redaction destroys the diagnosis. Phone
+ * numbers without an international prefix are left alone, because they look like timeouts,
+ * row counts and error codes.
  */
-export function redact(s) {
+const PERSONAL = [
+  // `text()` may already have put a zero-width space after the "@".
+  [new RegExp(`[A-Za-z0-9._%+-]+@${ZWSP}?[A-Za-z0-9.-]+\\.[A-Za-z]{2,}`, "g"), "[EMAIL]"],
+  [/\b\d{3}-\d{2}-\d{4}\b/g, "[NATIONAL-ID]"],
+  [/\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/g, "[IBAN]"],
+  [/\b\d(?:[ -]?\d){12,18}\b/g, "[CARD]"],
+  [/\+\d[\d ().-]{7,14}\d/g, "[PHONE]"],
+];
+
+/** Replace personal data in free text. GUIDs (job, folder and trace keys) are kept. */
+export function redactPersonal(s) {
+  const guids = [];
+  let out = String(s ?? "").replace(GUID, (g) => `\u0000G${guids.push(g) - 1}\u0000`);
+  for (const [pattern, replacement] of PERSONAL) out = out.replace(pattern, replacement);
+  return out.replace(/\u0000G(\d+)\u0000/g, (_, i) => guids[Number(i)] ?? "");
+}
+
+function redactCredentials(s) {
   let out = String(s ?? "");
   for (const [pattern, replacement] of CREDENTIALS) out = out.replace(pattern, replacement);
   return out;
 }
 
-/** True when the text contains something `redact` would replace. */
-export const hasCredential = (s) => redact(s) !== String(s ?? "");
+/**
+ * Defense in depth: the text is published (possibly to a public repo) and part of it was
+ * written by a model that read untrusted robot logs. Strip anything that looks like a
+ * credential or personal data before it leaves the runner.
+ */
+export const redact = (s) => redactPersonal(redactCredentials(s));
+
+/** True when the text holds something that looks like a credential. Personal data does not count: a fix may touch a test e-mail address. */
+export const hasCredential = (s) => redactCredentials(s) !== String(s ?? "");
 
 /**
  * One plain-text line for a PR or issue title and a commit subject. Titles are not

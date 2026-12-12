@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Install the pinned UiPath CLI and (optionally) Claude Code + the UiPath skills plugin.
 #   WITH_CLAUDE=true|false   (default true)
-#   UIPATH_CLI_VERSION, UIPATH_TOOLS_VERSION, CLAUDE_CODE_VERSION  (pins; bump deliberately)
+#   WITH_RPA=true|false      (default false) the Studio commands, for the Windows check
+#   UIPATH_CLI_VERSION, UIPATH_TOOLS_VERSION, UIPATH_RPA_TOOL_VERSION, CLAUDE_CODE_VERSION  (pins; bump deliberately)
 #
 # An npm version pin alone does not hold for uip: the CLI updates itself and its tools on
 # the first ordinary command of the day, installs a missing tool on first use, and loads
@@ -10,15 +11,17 @@
 # (through $GITHUB_ENV) to load tools from the global install only and install nothing.
 set -euo pipefail
 
-UIPATH_CLI_VERSION="${UIPATH_CLI_VERSION:-1.206.0}"
+UIPATH_CLI_VERSION="${UIPATH_CLI_VERSION:-1.207.0}"
 UIPATH_TOOLS_VERSION="${UIPATH_TOOLS_VERSION:-$UIPATH_CLI_VERSION}"
+UIPATH_RPA_TOOL_VERSION="${UIPATH_RPA_TOOL_VERSION:-1.207.3}"   # released on its own patch line
 CLAUDE_CODE_VERSION="${CLAUDE_CODE_VERSION:-2.1.330}"
 WITH_CLAUDE="${WITH_CLAUDE:-true}"
 
 # The Orchestrator tool is what gather-evidence.sh and the diagnosis use. The traces tool
 # backs the one other command family the diagnose phase may run.
-TOOLS=(orchestrator-tool)
-[[ "$WITH_CLAUDE" == "true" ]] && TOOLS+=(traces-tool)
+TOOLS=("orchestrator-tool@${UIPATH_TOOLS_VERSION}")
+[[ "$WITH_CLAUDE" == "true" ]] && TOOLS+=("traces-tool@${UIPATH_TOOLS_VERSION}")
+[[ "${WITH_RPA:-false}" == "true" ]] && TOOLS+=("rpa-tool@${UIPATH_RPA_TOOL_VERSION}")
 
 export UIPATH_CLI_DISABLE_VERSION_SYNC=1
 
@@ -27,7 +30,7 @@ npm install -g --no-fund --no-audit "@uipath/cli@${UIPATH_CLI_VERSION}"
 # An exact version freezes the CLI and its tools ("uip config set version" help).
 uip config set version "$UIPATH_CLI_VERSION" --output json > /dev/null
 for tool in "${TOOLS[@]}"; do
-  uip tools install "@uipath/${tool}@${UIPATH_TOOLS_VERSION}" --output json > /dev/null
+  uip tools install "@uipath/${tool}" --output json > /dev/null
 done
 uip tools list --output json --output-filter "[].{Name: Name, Version: Version}"
 

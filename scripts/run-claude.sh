@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Run one headless Claude Code phase inside the project checkout (cwd).
-#   usage: run-claude.sh diagnose|fix
+#   usage: run-claude.sh diagnose|fix|repair
 #   env:   TOOLKIT_DIR, MODEL, MAX_TURNS, BUDGET_USD, JOB_KEY, PROCESS_KEY, MODE,
-#          ROUTING_REASON, ANTHROPIC_API_KEY
+#          ROUTING_REASON, ANTHROPIC_API_KEY; optional PROTECTED_PATHS (one per line) and
+#          UIPATH_ACCESS=false when uip is not logged in
 # Writes .autofix/<phase>-run.json (full CLI result) and .autofix/<phase>.json (structured
 # output), and sets GITHUB_OUTPUT fix_ready=true|false after diagnose.
 set -uo pipefail
 
-PHASE="${1:?usage: run-claude.sh diagnose|fix}"
+PHASE="${1:?usage: run-claude.sh diagnose|fix|repair}"
 : "${TOOLKIT_DIR:?}" "${MODEL:?}" "${MAX_TURNS:?}" "${BUDGET_USD:?}" "${JOB_KEY:?}" "${PROCESS_KEY:?}"
 export DISABLE_AUTOUPDATER=1
 # Keep credentials (ANTHROPIC_API_KEY and the like) out of the environment of the Bash
@@ -28,6 +29,18 @@ deny_writes() { local p; for p in "$@"; do DENIED+=("Edit($p)" "Write($p)"); don
 # instead of producing a patch that is rejected later. That check stays the authority.
 PROTECTED=("./.git/**" "./.github/**" "./.autofix/**" "./.claude/**" "./.cursor/**" "./.vscode/**" "./.devcontainer/**")
 for name in .mcp.json CLAUDE.md AGENTS.md NuGet.Config; do PROTECTED+=("./$name" "./**/$name"); done
+# The project's own list, for example a folder that holds test data.
+while IFS= read -r path; do
+  path="${path%$'\r'}"; path="${path#./}"; path="${path#/}"; path="${path%/}"
+  [[ -n "${path// }" ]] && PROTECTED+=("./$path" "./$path/**")
+done <<< "${PROTECTED_PATHS:-}"
+
+if [[ "${UIPATH_ACCESS:-true}" == "true" ]]; then
+  UIPATH_STATUS="\`uip\` is logged in with read-only scopes, so you can fetch evidence that is missing."
+else
+  UIPATH_STATUS="\`uip\` is **not** logged in on this run, so no Orchestrator query works. The only runtime evidence is \`caller-evidence.json\` and \`context.json\` in the raw captures directory: the error and the log tail sent by the caller. Do not try to log in. Base the diagnosis on those and on the project source, and lower the confidence if they do not single out one cause."
+fi
+export UIPATH_STATUS
 
 case "$PHASE" in
   diagnose)
@@ -46,8 +59,8 @@ case "$PHASE" in
     deny_writes "${PROTECTED[@]}"
     SCHEMA="$TOOLKIT_DIR/schemas/diagnosis.schema.json"
     ;;
-  fix)
-    # Apply the approved diagnosis: edit project source only. The rules are scoped to the
+  fix|repair)
+    # Apply the approved diagnosis, or correct a fix that did not build: edit project source only. The rules are scoped to the
     # checkout because a bare Edit would also reach the toolkit scripts that run next.
     ALLOWED=(Skill Read Glob Grep "Edit(./**)" "Write(./**)" TaskCreate TaskUpdate TaskList)
     DENIED+=("Bash")

@@ -25,6 +25,8 @@ export interface FaultContext {
   folder_id?: number | string;
   robot?: string;
   orchestrator_url?: string;
+  /** What a caller that triaged the fault itself found, one finding per line. */
+  triage_notes?: string;
 }
 
 export type Json = Record<string, unknown>;

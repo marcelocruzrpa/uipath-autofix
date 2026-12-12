@@ -3,13 +3,18 @@
 #   usage: gather-evidence.sh <out_dir>        (normally <project>/.local/investigations/raw)
 #   env:   JOB_KEY, PROCESS_KEY (required); FAULT_INFO, FAULT_SIGNATURE, FAULT_ROBOT,
 #          FOLDER_ID, ORCHESTRATOR_URL (optional, from the webhook payload)
+#          LOG_TAIL, TRIAGE_NOTES, DECIDED_ACTION (optional, from a caller that triaged the
+#          fault itself); UIPATH_ACCESS=false when there is no UiPath login to read with;
+#          QUEUE_EVIDENCE=true to add the queue items the job was working on
 #
 # Files are verbatim `--output json` captures named after the command, which is the
 # layout the uipath-troubleshoot skill reuses instead of re-fetching. 7 API calls per
-# fault, well inside the 100 req/min tenant budget; never uses `logs --export` (100/day).
+# fault (10 with queue evidence), well inside the 100 req/min tenant budget; never uses
+# `logs --export` (100/day). Personal data is removed from every file before this ends.
 set -uo pipefail
 
 OUT="${1:?usage: gather-evidence.sh <out_dir>}"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${JOB_KEY:?JOB_KEY is required}"
 : "${PROCESS_KEY:?PROCESS_KEY is required}"
 
@@ -31,10 +36,46 @@ node -e '
     job_key: e.JOB_KEY, process_key: e.PROCESS_KEY,
     signature: e.FAULT_SIGNATURE || undefined, info: e.FAULT_INFO || undefined,
     robot: e.FAULT_ROBOT || undefined, folder_id: e.FOLDER_ID ? Number(e.FOLDER_ID) : undefined,
-    orchestrator_url: e.ORCHESTRATOR_URL || undefined,
+    orchestrator_url: e.ORCHESTRATOR_URL || undefined, triage_notes: e.TRIAGE_NOTES || undefined,
   };
   require("fs").writeFileSync(process.argv[1], JSON.stringify(out, null, 2) + "\n");
 ' "$OUT/context.json"
+
+# What the caller already knows about the fault. It is the only evidence when the job
+# cannot be read, and a cross-check when it can.
+if [[ -n "${LOG_TAIL:-}" || -n "${DECIDED_ACTION:-}" ]]; then
+  node -e '
+    const e = process.env;
+    require("fs").writeFileSync(process.argv[1], JSON.stringify({ error: e.FAULT_INFO || null, log_tail: e.LOG_TAIL || null }, null, 2) + "\n");
+  ' "$OUT/caller-evidence.json"
+fi
+
+# Runs last on every path: compute the signature from the original error text (the Worker
+# hashes that too), then remove personal data from all captures.
+finish() {
+  if [[ -z "${FAULT_SIGNATURE:-}" && -n "${TRIAGE_CLI:-}" ]]; then
+    SIG="$(node "$TRIAGE_CLI" --evidence "$OUT" --print-signature)" node -e '
+      const fs = require("fs"), f = process.argv[1], c = JSON.parse(fs.readFileSync(f, "utf8"));
+      if (/^[0-9a-f]{12}$/.test(process.env.SIG)) fs.writeFileSync(f, JSON.stringify({ ...c, signature: process.env.SIG }, null, 2) + "\n");
+    ' "$OUT/context.json"
+  fi
+  if ! node "$HERE/scrub-evidence.mjs" "$OUT"; then
+    rm -rf "$OUT"   # unredacted captures must not reach the artifact upload
+    echo "::error::The evidence could not be redacted, so it was deleted"; exit 1
+  fi
+}
+
+# A caller that triaged the fault sent its error text with it, and that is enough to go on.
+caller_has_evidence() { [[ -n "${DECIDED_ACTION:-}" && -n "${FAULT_INFO:-}" ]]; }
+
+if [[ "${UIPATH_ACCESS:-true}" != "true" ]]; then
+  if ! caller_has_evidence; then
+    finish
+    echo "::error::There is no UiPath login (UIPATH_CLIENT_ID, UIPATH_CLIENT_SECRET, UIPATH_TENANT), and the caller sent no decision with the error text"; exit 1
+  fi
+  echo "::notice::No UiPath login is configured, so the diagnosis uses only the error and logs the caller sent"
+  finish; exit 0
+fi
 
 failures=0
 cap() {
@@ -97,8 +138,22 @@ cap jobs-list-successful or jobs list "${SCOPE[@]}" --process-name "$NAME_FILTER
                             --limit 10 --sort-by "EndTime desc" \
                             --output-filter "[].{Key: Key, State: State, ProcessName: ProcessName, ReleaseName: ReleaseName, CreationTime: CreationTime, EndTime: EndTime}"
 
+# Queue items carry no job key, so they are matched to the job by folder, state and
+# processing time (queue-evidence.mjs), which also deletes the raw listings.
+if [[ "${QUEUE_EVIDENCE:-false}" == "true" && -n "$FOLDER_KEY" ]]; then
+  for status in Failed Abandoned InProgress; do
+    cap "queue-candidates-$status" or queue-items list --folder-key "$FOLDER_KEY" --status "$status" --limit 50 --sort-by "Id desc"
+  done
+  node "$HERE/queue-evidence.mjs" "$OUT" || { rm -f "$OUT"/queue-candidates-*; echo "::warning::queue evidence failed"; }
+fi
+
+finish
+
 if [[ ! -f "$OUT/jobs-get.json" ]]; then
-  echo "::error::Could not read job $JOB_KEY. Check the External Application's folder access and scopes."
-  exit 1
+  if ! caller_has_evidence; then
+    echo "::error::Could not read job $JOB_KEY. Check the External Application's folder access and scopes."
+    exit 1
+  fi
+  echo "::warning::Could not read job $JOB_KEY, so the diagnosis uses the error and logs the caller sent"
 fi
 echo "evidence: $(ls "$OUT" | tr '\n' ' ') ($failures gaps)"

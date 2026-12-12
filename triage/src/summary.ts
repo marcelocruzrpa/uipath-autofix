@@ -7,7 +7,7 @@ const pct = (n: number) => `${Math.round(n * 100)}%`;
 const bar = (n: number) => "█".repeat(Math.round(n * 10)).padEnd(10, "░");
 
 /** A value that came from robot logs, kept on one line and inside its code span. */
-const span = (s: string) => `\`${s.replace(/`/g, "'").replace(/\s+/g, " ").trim().slice(0, 120) || "?"}\``;
+const span = (s: string, max = 120) => `\`${s.replace(/`/g, "'").replace(/\s+/g, " ").trim().slice(0, max) || "?"}\``;
 
 /**
  * The job link goes into a Markdown link, so the URL must not be able to end the link
@@ -38,10 +38,11 @@ export function renderSummary(args: {
   jev: JevResult | null;
   facts: DerivedFacts;
   orchestratorUrl?: string;
+  triageNotes?: string;
 }): string {
   const { decision: d, jev, facts } = args;
   const lines: string[] = [];
-  lines.push(`### Jev routing: \`${args.processKey}\``);
+  lines.push(`### ${d.decided_by_caller ? "Routing" : "Jev routing"}: \`${args.processKey}\``);
   lines.push("");
   lines.push(`${ACTION_LABEL[d.action]}${d.action === "skip" ? "" : `, using **${d.tier}** (\`${d.model}\`, ≤${d.max_turns} turns, ≤$${d.budget_usd})`}`);
   lines.push("");
@@ -50,6 +51,10 @@ export function renderSummary(args: {
   lines.push(`- Action rule: ${d.action_rule}`);
   if (d.action !== "skip") lines.push(`- Model rule: ${d.tier_rule}`);
   if (d.overridden) lines.push("- ⚠️ The decision was overridden by a workflow input.");
+  if (d.decided_by_caller) {
+    lines.push("- Triaged before this run, so Jev was not asked again.");
+    for (const note of (args.triageNotes ?? "").split(/\r?\n/).filter((n) => n.trim()).slice(0, 10)) lines.push(`- ${span(note, 400)}`);
+  }
   if (d.fallback) lines.push("- ⚠️ Jev was unavailable, so the fallback policy applied.");
   lines.push(
     `- History: ${facts.same_error_runs_last_24h} earlier runs with the same error and ${facts.faulted_runs_last_24h} faulted runs in 24h; last success ${facts.last_successful_run_at ?? "unknown"}`,
@@ -57,10 +62,10 @@ export function renderSummary(args: {
   if (facts.referenced_workflows.length)
     lines.push(
       // Names come from robot logs: keep each one inside its code span.
-      `- Referenced workflows: ${facts.referenced_workflows.map(span).join(", ")}${facts.referenced_workflows_found_in_repo === false ? " (⚠️ not found in this repo)" : ""}`,
+      `- Referenced workflows: ${facts.referenced_workflows.map((v) => span(v)).join(", ")}${facts.referenced_workflows_found_in_repo === false ? " (⚠️ not found in this repo)" : ""}`,
     );
   if (facts.failing_activity && facts.workflow_match !== "none") {
-    const files = facts.workflow_match_files.map(span).join(", ");
+    const files = facts.workflow_match_files.map((v) => span(v)).join(", ");
     lines.push(
       facts.workflow_match === "unique"
         ? `- Failing activity: ${span(facts.failing_activity)}, found in ${files}`

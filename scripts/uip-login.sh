@@ -15,6 +15,7 @@ set -euo pipefail
 # Read-only on purpose: Claude runs `uip` during diagnosis, and these scopes make any
 # mutating command fail server-side regardless of what the prompt or logs say.
 SCOPES="${UIPATH_SCOPES:-OR.Jobs.Read OR.Folders.Read OR.Execution.Read OR.Monitoring.Read OR.Robots.Read OR.Machines.Read}"
+[[ "${QUEUE_EVIDENCE:-false}" == "true" ]] && SCOPES="$SCOPES OR.Queues.Read"
 
 args=(login --client-id env.UIPATH_CLIENT_ID --client-secret env.UIPATH_CLIENT_SECRET --tenant "$UIPATH_TENANT" --scope "$SCOPES" --output json)
 [[ -n "${UIPATH_AUTHORITY:-}" ]] && args+=(--authority "$UIPATH_AUTHORITY")
