@@ -9,7 +9,7 @@ This Action sends Orchestrator data to two places. Before that, the FaultTriage 
 | Anthropic (Claude) | Whatever the diagnosis reads: the captures below and the project source | Per Anthropic's terms |
 | GitHub | The `triage` artifact with the raw captures, the `investigation` and `autofix` artifacts, and the excerpts Claude quotes in the issue or PR | Artifacts 14 days; issues and PRs until deleted |
 
-- The raw captures are the job record, up to 270 log rows, the job's state history, and 24 hours of job history for the process.
+- The raw captures are the job record, up to 270 log rows, the job's state history, and 24 hours of job history for the process. For agents and flows also the trace, which holds prompts and answers, and the incidents.
 - **Personal data is removed from the captures** (`scripts/scrub-evidence.mjs`) before Claude or an artifact gets them. Argument and queue payload values are dropped and only their names stay. Fields with a personal or secret name are dropped. E-mail addresses, card numbers, IBANs, US-style social security numbers, international phone numbers and credentials are replaced in all other text.
 - **What a caller sends is not redacted in the run log.** GitHub prints a workflow's inputs (`info`, `log_tail`, `triage_notes`) before any step runs, to everyone who can read the repo. The captures and artifacts made from them are redacted. A caller that handles personal data must remove it before it sends the request.
 - **This is pattern matching, so it misses things.** A person's name in a log message stays, and so does other business data.
@@ -40,5 +40,6 @@ This Action sends Orchestrator data to two places. Before that, the FaultTriage 
   - Refused: `.github/`, agent and editor configuration (`.claude/`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.vscode/`, `NuGet.Config`), mode changes, symlinks, binaries, XML that is not well-formed or carries a DTD, invalid JSON, added lines that look like a credential, and the project's own `protected_paths`.
 - **The patch holds only what the fix phase edited.** The worktree is reset between diagnosis and fix, so files that `uip` or the investigation left behind cannot reach a PR.
 - **Everything published is scrubbed.** That covers PR and issue bodies, comments, titles, commit subjects and the run summary. Model-written text cannot render images, raw HTML or @-mentions, and anything that looks like a credential is redacted.
-- **The Studio check builds model-written code in its own job.** That Windows job has a read-only token and no Claude key, judges the patch before it builds, and reports through a job output. Only `passed` lets `publish` open a PR for a project with a `project.json`; no result counts as a failure.
-- **The human gate is PR review.** The Studio check proves that the project builds, not that the process behaves correctly: CI never runs it.
+- **The project check handles model-written code in its own job.** That job has a read-only token and no Claude key, judges the patch before it checks anything, and reports through a job output. No result counts as a failure. An RPA project is refused on a runner that cannot build it.
+- **File types are tied to the kind of project.** A `.flow` file is accepted only inside a flow project, and the kind is read from the base, so a patch cannot create a project to get a file through.
+- **The human gate is PR review.** The check proves that an RPA project builds, or that an agent or flow is well-formed. It does not prove correct behaviour: CI never runs the process.

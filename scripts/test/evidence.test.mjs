@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import { hasCredential, redact, text } from "../lib/scrub.mjs";
 import { correlate } from "../queue-evidence.mjs";
 import { isSensitiveKey, scrub } from "../scrub-evidence.mjs";
-import { bash, fakeGh, noBash, posix, tempDir, tempFile } from "./helpers.mjs";
+import { bash, fakeGh, noBash, posix, tempDir, tempFile, writeFiles } from "./helpers.mjs";
 
 const JOB = "a1000000-0000-4000-8000-000000000001";
 
@@ -28,6 +28,13 @@ describe("redaction", () => {
   it("blanks argument values but keeps their names, also inside a JSON string", () => {
     const out = scrub({ Data: { Key: JOB, State: "Faulted", InputArguments: '{"in_Name":"Jo","in_Dry":true}', SpecificContent: { Email: "x", N: 4 }, OutputArguments: "not json" } });
     assert.deepEqual(out.Data, { Key: JOB, State: "Faulted", InputArguments: '{"in_Name":"[REDACTED]","in_Dry":true}', SpecificContent: { Email: "[REDACTED]", N: "[REDACTED]" }, OutputArguments: "[REDACTED]" });
+  });
+
+  it("looks inside JSON that is packed into a text, as in the attributes of a trace span", () => {
+    const Attributes = JSON.stringify({ status: "Faulted", error: "failed for jo@example.com", output: { name: "Jo Berg" }, nested: JSON.stringify({ customerName: "Jo Berg", step: 3 }) });
+    const out = JSON.parse(scrub({ Attributes }).Attributes);
+    assert.deepEqual(out, { status: "Faulted", error: "failed for [EMAIL]", output: { name: "[REDACTED]" }, nested: '{"customerName":"[REDACTED]","step":3}' });
+    assert.equal(scrub("[Error] not JSON, jo@example.com"), "[Error] not JSON, [EMAIL]");
   });
 
   it("matches short sensitive words only as whole words", () => {
@@ -66,7 +73,7 @@ function gather(answers, env = {}) {
   const uip = fakeUip(answers);
   const r = bash("gather-evidence.sh", [dir], {
     path: uip,
-    env: { JOB_KEY: JOB, PROCESS_KEY: "InvoiceEntry", FAKE_UIP: posix(uip), FAULT_INFO: INFO, LOG_TAIL: "Error: boom for jo@example.com", TRIAGE_NOTES: "", UIPATH_ACCESS: "true", QUEUE_EVIDENCE: "false", TRIAGE_CLI: fakeTriage, ...env },
+    env: { JOB_KEY: JOB, PROCESS_KEY: "InvoiceEntry", FAKE_UIP: posix(uip), FAULT_INFO: INFO, LOG_TAIL: "Error: boom for jo@example.com", TRIAGE_NOTES: "", UIPATH_ACCESS: "true", QUEUE_EVIDENCE: "false", TRIAGE_CLI: fakeTriage, PROJECT_DIR: posix(tempDir()), ...env },
   });
   const files = existsSync(dir) ? readdirSync(dir) : [];
   return { code: r.code, out: r.out, files, all: files.map((f) => readFileSync(join(dir, f), "utf8")).join("\n"), json: (f) => JSON.parse(readFileSync(join(dir, f), "utf8")) };
@@ -100,6 +107,19 @@ describe("gather-evidence.sh", { skip: noBash }, () => {
   });
 
   it("stops without the error text", () => assert.notEqual(gather({}, { FAULT_INFO: "" }).code, 0));
+
+  it("captures the trace of an agent and the incidents of a flow, and neither for RPA", () => {
+    const FolderKey = "b2000000-0000-4000-8000-000000000002";
+    const answers = { "jobs-get": { Data: { Key: JOB, FolderKey } }, "spans-get": { Data: [{ Name: "LLM call", Status: "Error" }] }, "flow-instances": { Data: [{ ErrorMessage: "x for jo@example.com" }] } };
+    const of = (uiproj, extra = {}) => {
+      const project = tempDir();
+      writeFiles(project, { "P/project.uiproj": JSON.stringify({ ProjectType: uiproj }), ...extra });
+      return gather(answers, { PROJECT_DIR: posix(project) }).files.filter((f) => /^(traces|flow)/.test(f)).sort();
+    };
+    assert.deepEqual(of("Agent", { "P/agent.json": "{}" }), ["traces-spans.json"]);
+    assert.deepEqual(of("Flow"), ["flow-incidents.json", "traces-spans.json"]);
+    assert.deepEqual(of("Process", { "P/project.json": "{}" }), []);
+  });
 
   it("never leaves the raw queue listings behind", () => {
     const FolderKey = "b2000000-0000-4000-8000-000000000002";

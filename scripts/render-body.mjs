@@ -6,7 +6,7 @@
 //     title                one plain line for the PR/issue title and the commit subject
 //     diagnosis-summary    Markdown for the Actions run summary
 //   env:   SIGNATURE, RUN_URL, JOB_KEY, PROCESS_KEY, TIER, STUDIO
-//          (passed | failed | skipped: the Studio check's result, from the job output)
+//          (passed | failed | skipped: the project check's result, from the job output)
 //
 // decision.json is written by the triage job and is printed as trusted Markdown: the
 // workflow verifies its hash before this script runs (accept-artifacts.sh). Every other
@@ -141,7 +141,7 @@ if (kind === "pr" && fix) {
 }
 if (kind === "pr" && repair) {
   out("### Repaired once");
-  out("The first version of this fix did not build.");
+  out("The first version of this fix did not pass the project check.");
   out(text(repair.summary));
   for (const c of list(repair.caveats)) out(`- ⚠️ ${text(c)}`);
   out();
@@ -153,9 +153,9 @@ const fenced = (s) => {
   out("```");
 };
 if (kind === "pr") {
-  out("### Build");
-  if (e.STUDIO === "passed") out("✅ `uip rpa analyze` and `uip rpa pack` passed.");
-  else out("⚠️ Not built: no changed file belongs to a project with a `project.json`.");
+  out("### Project check");
+  if (e.STUDIO === "passed") out("✅ UiPath's own check passed.");
+  else out("⚠️ Not checked: no changed file belongs to a UiPath project.");
   if (e.STUDIO === "passed" && typeof studioReport === "string" && studioReport.trim()) fenced(studioReport);
   out();
 }
@@ -163,10 +163,10 @@ const rejected = typeof validation === "string" && /rejected|not well-formed|inv
 if (kind === "issue" && !rejected && fix && e.STUDIO !== "passed" && e.STUDIO !== "skipped") {
   out("### Why there is no PR");
   if (e.STUDIO === "failed") {
-    out(`A fix was written${repair ? " and repaired once" : ""}, but the project does not build with it:`);
+    out(`A fix was written${repair ? " and repaired once" : ""}, but the project does not pass UiPath's check with it:`);
     fenced(typeof studioReport === "string" && studioReport.trim() ? studioReport : "(no report: see the run log)");
   } else {
-    out("A fix was written, but the Studio check did not finish, so nobody knows whether it builds. See the run log.");
+    out("A fix was written, but the project check did not finish, so nobody knows whether it works. See the run log.");
   }
   out("The patch is in the run's `autofix` artifact (`fix.patch`).");
   out();
@@ -204,7 +204,7 @@ if (runs.length) {
 
 out(
   kind === "pr"
-    ? `_This PR was generated automatically from Orchestrator evidence. ${e.STUDIO === "passed" ? "It builds, but the process was not run: check the behaviour before merging." : "It was not built in CI, so validate it before merging."}_`
+    ? `_This PR was generated automatically from Orchestrator evidence. ${e.STUDIO === "passed" ? "It passed the project check, but CI never ran it: judge the behaviour before merging." : "It was not checked in CI, so validate it before merging."}_`
     : "_Opened automatically by UiPath Autofix. No source change was proposed as a PR._",
 );
 emit(lines.join("\n") + "\n");

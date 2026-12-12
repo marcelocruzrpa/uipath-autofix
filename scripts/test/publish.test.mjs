@@ -75,23 +75,23 @@ describe("publish.sh", { skip }, () => {
     assert.deepEqual(r.pushed, []);
     assert.equal(r.call("pr|create|"), undefined);
     assert.match(r.call("issue|create|"), /fix-attempted/);
-    assert.match(r.body, /the project does not build with it/);
+    assert.match(r.body, /the project does not pass UiPath's check with it/);
     assert.match(r.body, /BC30456/);
   });
 
-  it("opens no pull request when the Studio check did not finish", () => {
+  it("opens no pull request when the project check did not finish", () => {
     for (const STUDIO of ["", "cancelled"]) {
       const r = publish({ autofix: { ...fixRun, "fix.json": { summary: "s", caveats: [] } }, env: { ...fixEnv, STUDIO } });
       assert.deepEqual(r.pushed, [], STUDIO);
-      assert.match(r.body, /the Studio check did not finish/);
+      assert.match(r.body, /the project check did not finish/);
     }
   });
 
   it("says in the pull request when there was nothing to build", () => {
     const r = publish({ autofix: fixRun, env: { ...fixEnv, STUDIO: "skipped" } });
     assert.deepEqual(r.pushed, [BRANCH]);
-    assert.match(r.body, /Not built: no changed file belongs to a project/);
-    assert.match(r.body, /It was not built in CI/);
+    assert.match(r.body, /Not checked: no changed file belongs to a UiPath project/);
+    assert.match(r.body, /It was not checked in CI/);
   });
 
   it("uses the branch the caller waits for, as a draft when asked", () => {

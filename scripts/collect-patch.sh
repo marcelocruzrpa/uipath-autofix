@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Capture Claude's edits as a patch and judge the staged change.
-# cwd = project checkout. Sets GITHUB_OUTPUT has_patch=true|false, validation=ok|failed|none.
+# cwd = project checkout. Sets GITHUB_OUTPUT has_patch=true|false, validation=ok|failed|none and
+# windows=true|false (an RPA project was changed, which only builds on Windows).
 #
 # The verdict here is early feedback only: this job hosts the model, so `publish` stages
 # the patch and runs the same check itself before it writes anything.
@@ -31,6 +32,9 @@ if (( size > MAX_BYTES )); then
 fi
 # The index holds exactly what the patch carries, so the check reads it before the reset.
 node "$TOOLKIT_DIR/scripts/check-staged.mjs" >> .autofix/validation.txt 2>&1 || status=failed
+windows=false
+projects="$(node "$TOOLKIT_DIR/scripts/projects.mjs" --staged)"
+if grep -q "^rpa" <<< "$projects"; then windows=true; fi
 git reset -q
 cat .autofix/validation.txt
-emit "has_patch=true"; emit "validation=$status"
+emit "has_patch=true"; emit "validation=$status"; emit "windows=$windows"

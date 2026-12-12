@@ -3,7 +3,7 @@
 # thread that already tracks this fault signature. cwd = project checkout.
 #   env: GH_TOKEN, TOOLKIT_DIR, SIGNATURE, JOB_KEY, PROCESS_KEY, ACTION, TIER,
 #        HAS_PATCH, VALIDATION, RUN_URL, BASE_BRANCH
-#        STUDIO       passed | failed | skipped, from the Studio check; anything else means it
+#        STUDIO       passed | failed | skipped, from the project check; anything else means it
 #                     did not finish, and then there is no pull request
 #        PR_BRANCH    branch name the caller waits for (fix/... or autofix/...); optional
 #        DRAFT_PR     true to open pull requests as drafts
@@ -86,7 +86,7 @@ if [[ "${ACTION:-}" == "fix" && "${HAS_PATCH:-false}" == "true" && -s "$AF/fix.p
     cat "$AF/validation.txt"
   elif [[ "${STUDIO:-}" != "passed" && "${STUDIO:-}" != "skipped" ]]; then
     git reset -q
-    echo "no pull request: the Studio check ended with '${STUDIO:-no result}'"
+    echo "no pull request: the project check ended with '${STUDIO:-no result}'"
   else
     [[ "${VALIDATION:-}" == "ok" ]] || echo "note: the claude job reported validation=${VALIDATION:-}, but the patch passed here"
     render pr "$AF" > "$AF/body.md"

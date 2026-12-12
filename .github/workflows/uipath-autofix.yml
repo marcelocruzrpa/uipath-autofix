@@ -1,5 +1,5 @@
-# Reusable workflow: faulted UiPath job → triage → Claude Code diagnosis/fix → Studio build on
-# Windows (one repair if it fails) → PR or issue.
+# Reusable workflow: faulted UiPath job → triage → Claude Code diagnosis/fix → UiPath's own check
+# of the fixed project (one repair if it fails) → PR or issue.
 # Called from each UiPath project repo (see templates/project-caller.yml).
 #
 # Security model
@@ -11,7 +11,7 @@
 #   the triage decision only when it matches the hash the triage job reported.
 # - The UiPath External Application has read-only scopes.
 # - Personal data is removed from the evidence before Claude or an artifact gets it.
-# - A fix that does not build never becomes a pull request.
+# - A fix that does not pass the check never becomes a pull request.
 # - A fault that is already tracked (an open PR or issue, or a fix merged in the last days)
 #   gets a comment, not another Claude run.
 name: UiPath autofix
@@ -105,7 +105,7 @@ jobs:
 
       - name: Install UiPath CLI
         run: bash toolkit/scripts/install-tools.sh
-        env: { WITH_CLAUDE: "false" }
+        env: { WITH_CLAUDE: "false", WITH_VALIDATORS: "true" }   # the Maestro tool reads incidents
 
       - name: Log in to UiPath (read-only External Application)
         if: env.UIPATH_ACCESS == 'true'
@@ -121,6 +121,7 @@ jobs:
           LOG_TAIL: ${{ inputs.log_tail }}
           TRIAGE_NOTES: ${{ inputs.triage_notes }}
           TRIAGE_CLI: toolkit/triage/dist/src/cli.js
+          PROJECT_DIR: project
 
       - name: Take over the flow's decision
         id: decide
@@ -196,6 +197,7 @@ jobs:
       fix_ready: ${{ steps.diagnose.outputs.fix_ready }}
       has_patch: ${{ steps.patch.outputs.has_patch }}
       validation: ${{ steps.patch.outputs.validation }}
+      windows: ${{ steps.patch.outputs.windows }}
     env:
       MODE: ${{ needs.triage.outputs.action }}
       TIER: ${{ needs.triage.outputs.tier }}
@@ -256,7 +258,7 @@ jobs:
         if: steps.diagnose.outputs.fix_ready == 'true'
         run: rm -rf "$HOME/.uipath/.auth" "$HOME/.uipath/profiles"
 
-      - name: Apply the fix with uipath-rpa
+      - name: Apply the fix
         if: steps.diagnose.outputs.fix_ready == 'true'
         working-directory: project
         run: bash "$TOOLKIT_DIR/scripts/run-claude.sh" fix
@@ -295,7 +297,7 @@ jobs:
           if-no-files-found: ignore
 
   validate:
-    name: Studio check
+    name: Project check
     needs: claude
     if: needs.claude.outputs.has_patch == 'true' && needs.claude.outputs.validation == 'ok'
     permissions:
@@ -304,6 +306,7 @@ jobs:
     with:
       artifact: autofix
       report: studio-1
+      windows: ${{ needs.claude.outputs.windows == 'true' }}
       toolkit_repository: ${{ inputs.toolkit_repository }}
       toolkit_ref: ${{ inputs.toolkit_ref }}
       protected_paths: ${{ inputs.protected_paths }}
@@ -327,6 +330,7 @@ jobs:
     outputs:
       has_patch: ${{ steps.patch.outputs.has_patch }}
       validation: ${{ steps.patch.outputs.validation }}
+      windows: ${{ steps.patch.outputs.windows }}
     env:
       MODE: ${{ needs.triage.outputs.action }}
       MODEL: ${{ needs.triage.outputs.model }}
@@ -388,7 +392,7 @@ jobs:
           retention-days: 14
 
   revalidate:
-    name: Studio check after the repair
+    name: Project check after the repair
     needs: repair
     if: needs.repair.outputs.has_patch == 'true' && needs.repair.outputs.validation == 'ok'
     permissions:
@@ -397,6 +401,7 @@ jobs:
     with:
       artifact: autofix-repaired
       report: studio-2
+      windows: ${{ needs.repair.outputs.windows == 'true' }}
       toolkit_repository: ${{ inputs.toolkit_repository }}
       toolkit_ref: ${{ inputs.toolkit_ref }}
       protected_paths: ${{ inputs.protected_paths }}
@@ -453,7 +458,7 @@ jobs:
 
       # From the Windows job, not from the job that hosts the model. Still quoted compiler
       # output about model-written code, so it is scrubbed when it is rendered.
-      - name: Restore the Studio report
+      - name: Restore the check report
         if: needs.claude.outputs.has_patch == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
@@ -466,7 +471,7 @@ jobs:
         env:
           DECISION_SHA256: ${{ needs.triage.outputs.decision_sha256 }}
 
-      - name: Take over the Studio report
+      - name: Take over the check report
         run: if [[ -f studio-in/studio.txt && ! -L studio-in/studio.txt ]]; then cp -- studio-in/studio.txt project/.autofix/studio.txt; fi
 
       - name: Keep CI scratch out of git

@@ -8,7 +8,7 @@ export interface FaultFacts {
   last_successful_run_at: string | null;
   referenced_workflows: string[];
   referenced_workflows_found_in_repo: boolean | null;
-  /** Whether the checkout holds a UiPath project at all (a project.json). */
+  /** Whether the checkout holds a UiPath project at all (RPA, agent, flow, ...). */
   project_found: boolean;
   /** The error names at least one .xaml workflow and none of them is in this checkout. */
   workflow_missing_from_repo: boolean;

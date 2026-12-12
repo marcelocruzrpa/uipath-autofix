@@ -36,6 +36,27 @@ const del = (path, line) =>
 const skip = noBash || (hasPython ? false : "python is not available for the XML check");
 
 describe("check-staged rules", () => {
+  it("accepts a flow file only inside a flow project", () => {
+    assert.deepEqual(checkPath("F/x.flow", [], "flow"), []);
+    for (const kind of ["rpa", "agent", "unsupported", null]) assert.deepEqual(checkPath("F/x.flow", [], kind), ["file type not allowed"], String(kind));
+    for (const path of ["F/run.py", "F/pyproject.toml", "F/x.ps1"]) assert.deepEqual(checkPath(path, [], "flow"), ["file type not allowed"], path);
+  });
+
+  it("reads the kind from the base, so a patch cannot make its own flow project", { skip }, () => {
+    const repo = tempRepo({ "F/project.uiproj": '{"ProjectType":"Flow"}\n', "F/x.flow": '{"a":1}\n' });
+    const stage = (files) => {
+      writeFiles(repo, files);
+      git(repo, ["add", "-A"]);
+      const patch = tempFile("p.patch", git(repo, ["diff", "--cached", "--binary"]));
+      git(repo, ["reset", "-q", "--hard"]);
+      return bash("stage-patch.sh", [patch], { cwd: repo, env: { PROTECTED_PATHS: "" } });
+    };
+    assert.equal(stage({ "F/x.flow": '{"a":2}\n' }).code, 0);
+    git(repo, ["reset", "-q", "--hard"]);
+    assert.match(stage({ "F/x.flow": "{nope\n" }).out, /invalid JSON/);
+    assert.match(stage({ "G/agent.json": "{}\n", "G/y.flow": "{}\n" }).out, /G\/y\.flow: file type not allowed/);
+  });
+
   it("refuses the project's own protected paths, whatever their case or spelling", () => {
     const list = parseProtected("InvoiceEntry/Portal\r\n./InvoiceEntry/Data/\n\n/tests/**\nMain.xaml");
     assert.deepEqual(list, ["invoiceentry/portal", "invoiceentry/data", "tests", "main.xaml"]);

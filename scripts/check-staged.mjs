@@ -15,7 +15,9 @@ import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasCredential } from "./lib/scrub.mjs";
+import { KINDS, projectOf } from "./projects.mjs";
 
+/** Allowed everywhere. Types that belong to one kind of project are in projects.mjs. */
 export const ALLOWED_EXTENSIONS = ["xaml", "cs", "vb", "json", "md", "txt", "config", "xml", "csv"];
 
 /** Directory names refused at any depth: git and CI internals, and tool configuration. */
@@ -50,8 +52,8 @@ export const parseProtected = (value) =>
     .map((p) => p.trim().toLowerCase().replace(/\\/g, "/").replace(/^(\.?\/)+/, "").replace(/\/+(\*\*?)?$/, ""))
     .filter(Boolean);
 
-/** Reasons to refuse a path, whatever was done to it. */
-export function checkPath(path, projectProtected = []) {
+/** Reasons to refuse a path, whatever was done to it. `kind` is the kind of project the file is in, if any. */
+export function checkPath(path, projectProtected = [], kind = null) {
   if (!path || /[\u0000-\u001f\u007f\\]/.test(path)) return ["unexpected characters in the path"];
   const segments = path.toLowerCase().split("/");
   if (segments.some((s) => s === "" || s === "." || s === "..")) return ["path traversal"];
@@ -61,7 +63,8 @@ export function checkPath(path, projectProtected = []) {
   const lower = segments.join("/");
   if (projectProtected.some((p) => lower === p || lower.startsWith(`${p}/`))) return ["path protected by this project"];
   const dot = name.lastIndexOf(".");
-  if (dot <= 0 || !ALLOWED_EXTENSIONS.includes(name.slice(dot + 1))) return ["file type not allowed"];
+  const allowed = [...ALLOWED_EXTENSIONS, ...(KINDS[kind]?.extensions ?? [])];
+  if (dot <= 0 || !allowed.includes(name.slice(dot + 1))) return ["file type not allowed"];
   return [];
 }
 
@@ -69,7 +72,7 @@ const modeReason = (mode) =>
   mode === "120000" ? "symlinks are not allowed" : mode === "160000" ? "submodule entries are not allowed" : `unexpected file mode ${mode}`;
 
 /** Reasons to refuse one staged change, from its status, modes and path. */
-export function checkEntry(e, projectProtected = []) {
+export function checkEntry(e, projectProtected = [], kind = null) {
   const reasons = [];
   if (e.status === "A") {
     if (e.newMode === "100755") reasons.push("new files must not be executable");
@@ -82,7 +85,7 @@ export function checkEntry(e, projectProtected = []) {
   } else {
     reasons.push(`only added, modified or deleted files are allowed (status ${e.status})`);
   }
-  return [...reasons, ...checkPath(e.path, projectProtected)];
+  return [...reasons, ...checkPath(e.path, projectProtected, kind)];
 }
 
 let pythonCommand;
@@ -137,7 +140,7 @@ export function checkContent(path, bytes, oldBytes = null) {
   }
   const reasons = [];
   const ext = path.toLowerCase().slice(path.lastIndexOf(".") + 1);
-  if (ext === "json") {
+  if (ext === "json" || ext === "flow") {
     try {
       JSON.parse(content.replace(/^﻿/, ""));
     } catch (e) {
@@ -170,7 +173,9 @@ function main() {
   if (entries.length === 0) rejections.push("nothing is staged");
   if (entries.length > maxFiles) rejections.push(`${entries.length} files changed (limit ${maxFiles})`);
   for (const e of entries.slice(0, maxFiles)) {
-    let reasons = checkEntry(e, projectProtected);
+    // Looked up in the working tree, which holds the base in `publish`: a patch cannot turn
+    // its own folder into another kind of project.
+    let reasons = checkEntry(e, projectProtected, projectOf(e.path)?.kind);
     if (reasons.length === 0 && e.status !== "D") {
       const old = e.status === "M" ? git(["cat-file", "blob", e.oldId]) : null;
       reasons = checkContent(e.path, git(["cat-file", "blob", e.newId]), old);

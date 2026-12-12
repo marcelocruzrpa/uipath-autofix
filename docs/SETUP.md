@@ -68,8 +68,8 @@ The flow starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>
 | `pr_branch` | no | `fix/<name>`: the branch to wait for |
 
 - These inputs appear unredacted in the run log, so leave personal data out of them.
-- The pull request appears on `pr_branch` after the Studio check. The flow waits up to 60 minutes.
-- No pull request appears when the fix does not build, when the diagnosis finds no code fix, or when the fault is already tracked by another thread. The reason is in an issue or a comment.
+- The pull request appears on `pr_branch` after the project check. The flow waits up to 60 minutes.
+- No pull request appears when the fix does not pass the check, when the diagnosis finds no code fix, or when the fault is already tracked by another thread. The reason is in an issue or a comment.
 - The flow also reads the workflow's runs and stops when its run has completed without a pull request. It finds the run by the job key in `run-name`, so keep that line in the caller.
 - Without the UiPath secrets, the diagnosis uses only what the flow sent.
 
@@ -88,8 +88,8 @@ The flow starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>
 ## Costs and limits
 
 - **Claude:** per-model turn and dollar caps are in `triage/models.json`. Sonnet defaults to 40 turns and $3, Opus to 60 turns and $10. The caps apply to each phase, and a fix run has two (diagnose, then fix), so the ceiling for one fault is $6 on Sonnet and $20 on Opus. The PR or issue shows the actual cost.
-  - A fix that does not build adds one repair phase with the same cap, so the ceiling is then $9 on Sonnet and $30 on Opus.
-- **GitHub Actions:** the Studio check runs on Windows, which uses included minutes of a private repo at a higher rate than Linux.
+  - A fix that does not pass the check adds one repair phase with the same cap, so the ceiling is then $9 on Sonnet and $30 on Opus.
+- **GitHub Actions:** an RPA project is built on Windows, which uses included minutes of a private repo at a higher rate than Linux. Agents and flows are checked on Linux.
 - **Orchestrator:** 7 API calls per fault (10 with `queue_evidence`), against a tenant budget of 100 per minute. The pipeline never uses `jobs logs --export`, which has a quota of 100 per day.
 - **Dedupe:** a fault that is already tracked (same process and normalized error) only adds a comment, with no new Claude run.
   - Tracked means an open PR, an open issue, or a fix PR merged in the last 7 days. The fault keeps recurring until the fixed package is deployed, and a new diagnosis of already-fixed source would be paid for nothing.
