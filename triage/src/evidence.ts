@@ -172,7 +172,7 @@ export function loadEvidence(dir: string): Evidence {
 
 const SKIP_DIRS = new Set([".git", ".local", ".autofix", "node_modules", ".objects", ".settings", ".tmh", ".entities"]);
 /** Any of these makes a folder a UiPath project. scripts/projects.mjs decides which kinds a fix is possible for. */
-const PROJECT_FILES = new Set(["project.json", "project.uiproj", "agent.json"]);
+const PROJECT_FILES = new Set(["project.json", "project.uiproj", "agent.json", "uipath.json"]);
 const MAX_WORKFLOW_FILES = 2000;
 const MAX_XAML_BYTES = 4_000_000;
 const MAX_ACTIVITY_NAMES = 20_000;

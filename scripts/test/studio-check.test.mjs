@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { scriptProblems, tokenProblems, xmlScriptProblems } from "../extra-checks.mjs";
+import { extraChecks, scriptProblems, tokenProblems, xmlScriptProblems } from "../extra-checks.mjs";
 import { projectsOf } from "../projects.mjs";
+import { toResult } from "../python-check.mjs";
 import { buildVerdict as verdict, validationVerdict } from "../studio-verdict.mjs";
 import { bash, git, hasPython, noBash, posix, tempDir, tempFile, tempRepo, TOOLKIT, writeFiles } from "./helpers.mjs";
 
@@ -64,6 +65,26 @@ describe("agent prompts", () => {
   });
 });
 
+it("turns ruff's findings into comparable texts, without line numbers", () => {
+  assert.deepEqual(toResult([], "P"), { Result: "Success" });
+  assert.deepEqual(toResult([{ filename: join(process.cwd(), "P", "src", "a.py"), code: "F821", message: "Undefined name `y`", location: { row: 4 } }], "P"), { Result: "Failure", Data: { Errors: ["src/a.py: Undefined name `y` (F821)"] } });
+});
+
+it("fails a Python fix when ruff cannot run, instead of taking it for clean", { skip: noBash }, () => {
+  const run = (ruff) => {
+    const repo = tempRepo({ "F/pyproject.toml": "\n", "F/uipath.json": "{}\n", "F/main.py": "x = 1\n" });
+    writeFiles(repo, { "F/main.py": "x = 2\n" });
+    const patch = tempFile("fix.patch", git(repo, ["diff", "--binary"]));
+    git(repo, ["checkout", "-q", "--", "."]);
+    const env = { TOOLKIT_DIR: TOOLKIT, GITHUB_OUTPUT: "", GITHUB_STEP_SUMMARY: "", PROTECTED_PATHS: "" };
+    return bash("studio-check.sh", [patch, join(tempDir(), "r.txt")], { cwd: repo, path: ruff, env }).out;
+  };
+  const bin = tempDir();
+  writeFileSync(join(bin, "ruff"), "#!/usr/bin/env bash\nexit 2\n");
+  chmodSync(join(bin, "ruff"), 0o755);
+  assert.match(run(bin), /no readable result\.\nresult=failed/);
+});
+
 describe("script syntax", () => {
   const script = (code) => ({ do: [{ Add: { run: { script: { language: "javascript", code } } } }] });
   it("parses scripts and expressions without running them", () => {
@@ -75,6 +96,11 @@ describe("script syntax", () => {
   it("says where the error is", () => {
     assert.match(scriptProblems(script("return {;"))[0], /^\/do\/0\/Add\/run\/script\/code: script has a JavaScript syntax error/);
     assert.match(scriptProblems({ a: { if: "${ 1 + }" } })[0], /^\/a\/if: expression/);
+  });
+  it("adds nothing for a kind that is checked as a folder, and reports a file it cannot read", () => {
+    const dir = tempDir();
+    for (const kind of ["flow", "python"]) assert.deepEqual(extraChecks(kind, dir), []);
+    for (const kind of ["agent", "api", "bpmn", "case"]) assert.equal(extraChecks(kind, dir).length, 1, kind);
   });
   it("reads BPMN attributes and text, with their escapes", () => {
     assert.deepEqual(xmlScriptProblems('<a b="=js:$vars.x &gt; 1 &amp;&amp; $vars.y === &quot;z&quot;">=js:$vars.t</a>'), []);
@@ -97,6 +123,13 @@ describe("projects", () => {
     "B/project.uiproj": type("ProcessOrchestration"),
     "C/project.uiproj": type("CaseManagement"),
     "W/project.uiproj": type("Api"),
+    "Py/project.uiproj": type("Agent"),
+    "Py/pyproject.toml": "",
+    "Py/uipath.json": "{}",
+    "Fn/pyproject.toml": "",
+    "Fn/uipath.json": "{}",
+    "Js/package.json": "{}",
+    "Js/uipath.json": "{}",
     "Broken/project.uiproj": "{",
   });
   const of = (...files) => projectsOf(files, fs).map((p) => `${p.kind} ${p.root}`);
@@ -105,6 +138,7 @@ describe("projects", () => {
     assert.deepEqual(of("Bot/Sub/a.xaml", "Bot/b.xaml", "Help/resources/T/resource.json", "Flow/x.flow", "README.md"), ["rpa Bot", "flow Flow", "agent Help"]);
   });
   it("knows the other Maestro kinds and API workflows", () => assert.deepEqual(of("B/x.bpmn", "C/caseplan.json", "W/Workflow.json"), ["bpmn B", "case C", "api W"]));
+  it("knows Python agents and functions, but not JavaScript ones", () => assert.deepEqual(of("Py/main.py", "Fn/src/a.py", "Js/functions/a.ts"), ["python Fn", "python Py"]));
   it("checks the flow around an inline agent too", () => assert.deepEqual(of("Flow/1234/agent.json"), ["flow Flow", "inline-agent Flow/1234"]));
   it("calls what it cannot check unsupported", () => assert.deepEqual(of("Coded/main.py", "App/app.json", "Broken/x.json"), ["unsupported App", "unsupported Broken", "unsupported Coded"]));
   it("takes the repository root", () => assert.deepEqual(projectsOf(["Main.xaml"], repo({ "project.json": "{}" })), [{ kind: "rpa", root: "." }]));

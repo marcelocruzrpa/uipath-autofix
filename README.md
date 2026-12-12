@@ -38,11 +38,12 @@ In our test runs on small projects, all with Sonnet, an RPA fix took 5 to 10 min
 | Maestro BPMN process | Conditions, expressions and inputs of existing elements | `uip maestro bpmn validate` |
 | Maestro case | Conditions, expressions and inputs of existing stages and tasks | `uip maestro case validate` |
 | API workflow | Scripts, expressions and inputs of existing activities | `uip api-workflow validate`, and the scripts are parsed |
+| Coded agent or function in Python | `.py` files, without new packages | Syntax and undefined names, with `ruff` |
 
-- **An RPA build proves that the project compiles. Validation is weaker:** it checks the structure and the syntax of scripts, not whether a prompt or a rule is right. Nothing runs the process in CI, so the person who approves has to judge the behaviour.
+- **An RPA build proves that the project compiles. Validation is weaker:** it checks structure and syntax, not whether a prompt or a rule is right. Nothing runs the process in CI, so the person who approves has to judge the behaviour.
 - A Maestro project or an API workflow that needs a new step or a new connection gets an issue that describes the change.
 - A project may already have validation errors. Only errors that the fix adds count, and the pull request lists the old ones.
-- Other kinds of project, such as coded agents in Python and coded apps, get a diagnosis in an issue.
+- Coded apps and JavaScript functions get a diagnosis in an issue. Building them would run package scripts.
 
 ## How it works
 

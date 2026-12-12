@@ -67,16 +67,18 @@ export const xmlScriptProblems = (xml) =>
     return textProblem(value, value.trim().slice(0, 60));
   });
 
+const agentCheck = { file: "agent.json", problems: (text) => tokenProblems(JSON.parse(text)) };
+const jsonScripts = { problems: (text) => scriptProblems(JSON.parse(text)) };
+/** Kinds without an entry (flow, python) have nothing to add: their validators cover it. */
+const CHECKS = { agent: agentCheck, "inline-agent": agentCheck, api: jsonScripts, case: jsonScripts, bpmn: { problems: xmlScriptProblems } };
+
 export function extraChecks(kind, path) {
-  const isAgent = kind === "agent" || kind === "inline-agent";
-  let text;
+  const check = CHECKS[kind];
+  if (!check) return [];
   try {
-    text = readFileSync(isAgent ? join(path, "agent.json") : path, "utf8").replace(/^﻿/, "");
-    if (kind === "bpmn") return xmlScriptProblems(text);
-    if (isAgent) return tokenProblems(JSON.parse(text));
-    return kind === "api" || kind === "case" ? scriptProblems(JSON.parse(text)) : [];
+    return check.problems(readFileSync(check.file ? join(path, check.file) : path, "utf8").replace(/^\uFEFF/, ""));
   } catch {
-    return [`${isAgent ? "agent.json" : "the project file"} cannot be read`];
+    return [`${check.file ?? "the project file"} cannot be read`];
   }
 }
 

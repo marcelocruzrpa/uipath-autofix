@@ -20,6 +20,7 @@ export const KINDS = {
   bpmn: { extensions: ["bpmn"] },
   case: { extensions: ["case"] }, // caseplan.case, or caseplan.json
   api: { extensions: [] }, // Workflow.json
+  python: { extensions: ["py"] }, // a coded agent or a coded function
 };
 
 const PROJECT_TYPES = { Flow: "flow", ProcessOrchestration: "bpmn", CaseManagement: "case", Api: "api" };
@@ -33,6 +34,7 @@ const disk = (root) => ({
 /** The kind of the project whose files are directly in `dir`: null when there is none, "unsupported" when a fix cannot be checked. */
 export function kindAt(dir, fs) {
   if (fs.has(join(dir, "project.json"))) return "rpa"; // also has a project.uiproj when it comes from Studio Web
+  if (fs.has(join(dir, "pyproject.toml")) && fs.has(join(dir, "uipath.json"))) return "python";
   const agent = fs.has(join(dir, "agent.json"));
   if (fs.has(join(dir, "project.uiproj"))) {
     let type;
@@ -41,7 +43,7 @@ export function kindAt(dir, fs) {
     } catch {
       return "unsupported";
     }
-    if (type === "Agent") return agent ? "agent" : "unsupported"; // without agent.json it is a coded agent
+    if (type === "Agent") return agent ? "agent" : "unsupported";
     return Object.hasOwn(PROJECT_TYPES, type) ? PROJECT_TYPES[type] : "unsupported";
   }
   return agent ? "inline-agent" : null;
