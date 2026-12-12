@@ -85,7 +85,7 @@ On Automation Cloud (verified on the staging cloud, 2026-11-23), Orchestrator si
    | `merged_within_days` | 7 | How long a merged fix still counts as tracking the fault. Use `0` in a demo repo that replays the same fault. |
    | `draft_pr` | false | Open pull requests as drafts. |
    | `queue_evidence` | false | Add the queue items the job was working on. They are matched by time, because a queue item has no job key. |
-5. **Settings → Actions → General:** enable *Allow GitHub Actions to create and approve pull requests*. To keep it off, add a `PR_TOKEN` secret instead: a fine-grained PAT with *Pull requests: Read and write* on the repo. If neither is there, a validated fix is still pushed to its branch and reported in an issue that links to it, so you can open the pull request by hand.
+5. **Settings → Actions → General:** enable *Allow GitHub Actions to create and approve pull requests*. To keep it off, add a `PR_TOKEN` secret instead: a fine-grained PAT for the repo with *Pull requests: Read and write* and *Contents: Read* (`gh pr create` reads the default branch). If neither is there, a validated fix is still pushed to its branch and reported in an issue that links to it, so you can open the pull request by hand.
 
 ### A flow that triages faults itself
 

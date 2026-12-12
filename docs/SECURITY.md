@@ -28,7 +28,7 @@ A fault sends Orchestrator data to three places. Decide whether that is acceptab
   - File edits are confined to the checkout, and the paths `publish` refuses are already denied at the edit.
   - Settings committed in the project repo are not loaded (`--setting-sources user`), and `ANTHROPIC_API_KEY` is stripped from the environment of the commands Claude runs (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`).
   - The saved `uip` login is deleted before the fix phase.
-- **The tool versions are frozen.** An npm pin alone does not hold for `uip`, which updates itself daily and loads tool packages from the nearest `node_modules/@uipath`. `scripts/install-tools.sh` freezes the version, installs the tools up front and makes `uip` load them from the global install only, so nothing is installed or loaded from the checkout while the model runs.
+- **The tool versions are frozen.** An npm pin alone does not hold for `uip`, which updates itself daily and loads tool packages from the nearest `node_modules/@uipath`. `scripts/install-tools.sh` installs the tools up front, freezes the versions and makes `uip` load them from the global install only, so nothing is installed or loaded from the checkout while the model runs.
 - **The workflow code is pinned.**
   - Every third-party action is pinned by commit SHA, and Dependabot (`.github/dependabot.yml`) keeps the SHAs current.
   - Project repos call the toolkit at the `v1` tag, which only moves when a toolkit release is cut.
