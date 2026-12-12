@@ -6,7 +6,7 @@
 #
 # - RPA projects are built (analyze, then pack). `uip rpa` downloads a headless Studio, so no
 #   Studio installation is needed, but it needs a Windows runner.
-# - Agents and flows are validated. A project can carry validation errors and still run, so
+# - Every other kind is validated. A project can carry validation errors and still run, so
 #   the original is validated too and only errors that the fix adds count.
 # `skipped` means that no changed file belongs to a UiPath project.
 set -uo pipefail
@@ -37,22 +37,36 @@ if [[ -z "$projects" ]]; then
   finish skipped
 fi
 
-# validate <kind> <folder> <output prefix>: the result of the project's validator.
+# targets <kind> <folder>: what the validator is run on, relative to the folder. An agent and a
+# flow are validated as a whole, the others file by file.
+targets() {
+  case "$1" in
+    bpmn) (cd "$2" && compgen -G '*.bpmn') ;;
+    case) (cd "$2" && compgen -G 'caseplan.case' || compgen -G 'caseplan.json') ;;
+    api)  (cd "$2" && node -e 'const f = JSON.parse(require("fs").readFileSync("project.uiproj", "utf8").replace(/^\uFEFF/, "")).MainFile; console.log(f || "Workflow.json")') ;;
+    *)    echo . ;;
+  esac
+}
+
+# validate <kind> <folder or file> <output prefix>: the result of the project's validator.
 validate() {
-  local kind="$1" dir="$2" out="$3" flag=()
-  echo "[]" > "$out-tokens.json"
-  [[ -d "$dir" ]] || { echo '{"Result":"Success"}' > "$out.json"; return; }   # added by the fix
+  local kind="$1" path="$2" out="$3" flag=()
+  echo "[]" > "$out-extra.json"
+  [[ -e "$path" ]] || { echo '{"Result":"Success"}' > "$out.json"; return; }   # added by the fix
+  node "$TOOLKIT_DIR/scripts/extra-checks.mjs" "$kind" "$path" > "$out-extra.json"
   case "$kind" in
-    flow) uip maestro flow validate "$dir" --output json > "$out.json" 2> "$out.log" < /dev/null ;;
+    flow) uip maestro flow validate "$path" --output json > "$out.json" 2> "$out.log" < /dev/null ;;
+    bpmn) uip maestro bpmn validate "$path" --output json > "$out.json" 2> "$out.log" < /dev/null ;;
+    case) uip maestro case validate "$path" --output json > "$out.json" 2> "$out.log" < /dev/null ;;
+    api)  uip api-workflow validate "$path" --output json > "$out.json" 2> "$out.log" < /dev/null ;;
     agent|inline-agent)
       [[ "$kind" == inline-agent ]] && flag=(--inline-in-flow)
-      node "$TOOLKIT_DIR/scripts/agent-tokens.mjs" "$dir" > "$out-tokens.json"
-      uip agent validate "$dir" "${flag[@]}" --output json > "$out.json" 2> "$out.log" < /dev/null
+      uip agent validate "$path" "${flag[@]}" --output json > "$out.json" 2> "$out.log" < /dev/null
       # An agent of an older version is refused before anything else is looked at. Both
       # checkouts are thrown away, so refreshing them in place is safe.
       if grep -q '"AgentValidationOutdated"' "$out.json"; then
-        uip agent refresh "$dir" "${flag[@]}" --output json > "$out.json" 2> "$out.log" < /dev/null \
-          && uip agent validate "$dir" "${flag[@]}" --output json > "$out.json" 2> "$out.log" < /dev/null
+        uip agent refresh "$path" "${flag[@]}" --output json > "$out.json" 2> "$out.log" < /dev/null \
+          && uip agent validate "$path" "${flag[@]}" --output json > "$out.json" 2> "$out.log" < /dev/null
       fi ;;
   esac
 }
@@ -72,10 +86,16 @@ while IFS=$'\t' read -r kind root; do
       uip rpa pack "$root" "$OUT/$n-pack" --package-version 0.0.0-autofix --output json > "$OUT/$n-pack.json" 2> "$OUT/$n-pack.log" < /dev/null
       pack=$?
       node "$TOOLKIT_DIR/scripts/studio-verdict.mjs" rpa "$root" "$analyze" "$OUT/$n-analyze.json" "$pack" "$OUT/$n-pack.json" >> "$REPORT" || result=failed ;;
-    agent|inline-agent|flow)
-      validate "$kind" "$OUT/base/$root" "$OUT/$n-before"
-      validate "$kind" "$root" "$OUT/$n-after"
-      node "$TOOLKIT_DIR/scripts/studio-verdict.mjs" "$kind" "$root" "$OUT/$n-before" "$OUT/$n-after" >> "$REPORT" || result=failed ;;
+    agent|inline-agent|flow|bpmn|case|api)
+      files="$(targets "$kind" "$root")"
+      if [[ -z "$files" ]]; then echo "$root ($kind): the project file is missing." >> "$REPORT"; result=failed; continue; fi
+      while IFS= read -r file; do
+        n=$((n + 1))
+        path="$root"; [[ "$file" == . ]] || path="$root/$file"
+        validate "$kind" "$OUT/base/$path" "$OUT/$n-before"
+        validate "$kind" "$path" "$OUT/$n-after"
+        node "$TOOLKIT_DIR/scripts/studio-verdict.mjs" "$kind" "$path" "$OUT/$n-before" "$OUT/$n-after" >> "$REPORT" || result=failed
+      done <<< "$files" ;;
     *)
       echo "$root: there is no check for this type of project, so a fix cannot be proposed." >> "$REPORT"; result=failed ;;
   esac
