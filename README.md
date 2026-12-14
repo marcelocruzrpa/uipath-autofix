@@ -23,8 +23,10 @@ flowchart TD
 | Result | On GitHub | In the flow |
 |---|---|---|
 | The fix passes the check | A pull request with the root cause, the change, the check result and the cost | Asks the owner for approval, then merges |
-| The fix does not pass, or the cause is not in the code | An issue with the diagnosis and the reason | Ends |
+| The fix does not pass, or the cause is not in the code | An issue with the diagnosis and the reason | Gives the code reviewer a task with the link |
 | The fault already has an open PR or issue | A comment there. Claude does not run | Ends |
+| The fault is back after its fix was merged | A comment on the merged PR. Claude does not run | Gives the code reviewer a task |
+| The run fails, is stopped, or reaches the daily limit | Nothing, only the run itself | Gives the code reviewer a task |
 
 In our test runs on small projects, all with Sonnet, an RPA fix took 5 to 10 minutes and about $0.30, mostly for the Windows build. The other types took about 2 minutes and $0.20.
 
@@ -66,7 +68,7 @@ The full steps and the per-project settings are in [docs/SETUP.md](docs/SETUP.md
 - Everything the flow sends is treated as untrusted input. Claude has an explicit tool allowlist.
 - UiPath access is read-only.
 - Personal data is removed from the captured evidence, and published text is scrubbed of credentials and personal data. This is pattern matching, so it can miss things.
-- The error and logs the flow sends appear unredacted in the GitHub run log.
+- GitHub prints what the flow sends in the run log. The flow removes credentials and personal data first, with the same patterns.
 - Fault data goes to Anthropic and GitHub. Artifacts are kept 14 days, so keep project repos private.
 
 Details: [docs/SECURITY.md](docs/SECURITY.md).
