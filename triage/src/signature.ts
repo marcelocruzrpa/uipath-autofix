@@ -27,9 +27,19 @@ export function canonicalInfo(info: string): string {
 }
 
 /**
+ * An HTTP status code after the words that announce one: "HTTP 401", "HTTP/1.1 503",
+ * "status code: 401", "Response status code does not indicate success: 503", "returned an
+ * error: (401)". A bare number, or one in a URL, is not a status code. Expects lower case.
+ */
+const HTTP_STATUS =
+  /\b(http(?:\/\d(?:\.\d)?)?(?:[ :=(]+(?:error|status|response|code))*|status ?code(?: does not indicate success)?|returned an error)([ :=(]+)([1-5]\d\d)\b/g;
+const DIGITS = "abcdefghij";
+
+/**
  * Normalize a UiPath job `Info` / error message so that repeated occurrences of the
  * same fault produce the same text: the stable part only (canonicalInfo), with volatile
- * tokens (GUIDs, timestamps, numbers, hex) replaced with placeholders.
+ * tokens (GUIDs, timestamps, numbers, hex) replaced with placeholders. HTTP status codes
+ * stay apart, because "HTTP 401" and "HTTP 503" are different faults.
  */
 export function normalizeInfo(info: string): string {
   return canonicalInfo(info)
@@ -37,6 +47,8 @@ export function normalizeInfo(info: string): string {
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<guid>")
     .replace(/\d{4}-\d{2}-\d{2}[t ]\d{2}:\d{2}:\d{2}(\.\d+)?z?/g, "<ts>")
     .replace(/\b0x[0-9a-f]+\b/g, "<hex>")
+    // Spelled with letters, so that the next line does not take them for a number.
+    .replace(HTTP_STATUS, (_, words: string, gap: string, code: string) => `${words}${gap}<http-${code.replace(/\d/g, (d) => DIGITS.charAt(Number(d)))}>`)
     .replace(/\d+/g, "<n>")
     .replace(/\s+/g, " ")
     .trim()

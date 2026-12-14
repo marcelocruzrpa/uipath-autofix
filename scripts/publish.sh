@@ -8,6 +8,9 @@
 #        PR_BRANCH    branch name the caller waits for (fix/... or autofix/...); optional
 #        DRAFT_PR     true to open pull requests as drafts
 #        PR_TOKEN     token that may create pull requests where the Actions token may not
+#   GITHUB_OUTPUT: result=pr-<n> | issue-<n> | comment-<n> | merged-<n>
+#        How the run ended, for the caller that waits for it (the workflow names an artifact
+#        after it). Written only once the thread exists: no result means nothing was published.
 set -euo pipefail
 : "${GH_TOKEN:?}" "${TOOLKIT_DIR:?}" "${JOB_KEY:?}" "${PROCESS_KEY:?}"
 SIG="${SIGNATURE:-${JOB_KEY:0:12}}"
@@ -18,6 +21,14 @@ FIX_ATTEMPTED_LABEL="uipath-autofix:fix-attempted"
 
 summary() { [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] && echo "$1" >> "$GITHUB_STEP_SUMMARY"; echo "$1"; }
 render() { node "$TOOLKIT_DIR/scripts/render-body.mjs" "$@"; }
+
+# report <pr|issue|comment|merged> <number, or the URL that ends in it>
+report() {
+  local num="${2##*/}"
+  if [[ ! "$num" =~ ^[0-9]+$ ]]; then echo "::error::no thread number in '$2'"; exit 1; fi
+  printf '%s-%s\n' "$1" "$num" > "$AF/result.txt"
+  [[ -z "${GITHUB_OUTPUT:-}" ]] || echo "result=$1-$num" >> "$GITHUB_OUTPUT"
+}
 
 gh label create uipath-autofix --color 5319e7 --description "Opened by UiPath Autofix" --force >/dev/null
 gh label create uipath-autofix:investigate --color fbca04 --description "Diagnosis only, no PR" --force >/dev/null
@@ -78,7 +89,7 @@ if [[ -n "${PR_BRANCH:-}" ]]; then
 fi
 
 # An open PR already carries a fix for this fault: add to it, whatever this run produced.
-if [[ -n "$existing_pr" ]]; then comment_on pr "$existing_pr"; exit 0; fi
+if [[ -n "$existing_pr" ]]; then comment_on pr "$existing_pr"; report comment "$existing_pr"; exit 0; fi
 
 if [[ "${ACTION:-}" == "fix" && "${HAS_PATCH:-false}" == "true" && -s "$AF/fix.patch" ]]; then
   if ! revalidate; then
@@ -117,6 +128,7 @@ if [[ "${ACTION:-}" == "fix" && "${HAS_PATCH:-false}" == "true" && -s "$AF/fix.p
       --body-file "$AF/body.md" "${draft[@]}" "${labels[@]}")"; then
       summary "🛠️ Opened PR: $url"
       mark_fix_attempted "$existing_issue"
+      report pr "$url"
       exit 0
     fi
     # The branch is pushed but the pull request was refused. The usual cause is a
@@ -131,6 +143,7 @@ fi
 # fixed package is deployed. Triage skipped Claude for that reason, so only say so.
 if [[ -z "$existing_issue" && -n "$merged_pr" && "$claude_ran" != true ]]; then
   comment_on pr "$merged_pr" comment-merged "↪️ A fix for this fault was merged in pr #$merged_pr, so I added a comment there instead of starting a new diagnosis."
+  report merged "$merged_pr"
   exit 0
 fi
 
@@ -138,6 +151,8 @@ fi
 if [[ -n "$existing_issue" ]]; then
   comment_on issue "$existing_issue"
   mark_fix_attempted "$existing_issue"
+  # A fix attempt that ended here is news for a person, unlike the same fault seen again.
+  if [[ "${ACTION:-}" == "fix" && "$claude_ran" == true ]]; then report issue "$existing_issue"; else report comment "$existing_issue"; fi
   exit 0
 fi
 
@@ -149,3 +164,4 @@ if [[ "${ACTION:-}" == "fix" && "$claude_ran" == true ]]; then issue_labels+=(--
 url="$(gh issue create --title "[autofix] ${PROCESS_KEY}: ${cause:-faulted job ${JOB_KEY}}" \
   --body-file "$AF/body.md" "${issue_labels[@]}")"
 summary "🔎 Opened issue: $url"
+report issue "$url"

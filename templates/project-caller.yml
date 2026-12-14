@@ -9,7 +9,7 @@
 # approve pull requests", or a PR_TOKEN secret instead.
 # To stop every run, set the variable AUTOFIX_ENABLED to false.
 name: UiPath autofix
-# The flow finds its run by the job key in this name, so keep it here.
+# Shows which job a run is about. The flow follows the run id that GitHub returns.
 run-name: Autofix · ${{ inputs.process_key }} · ${{ inputs.job_key }}
 
 on:
@@ -37,14 +37,15 @@ on:
       pr_branch:
         description: Branch the flow waits for (fix/<job key>)
 
-# One run per job at a time. Two jobs with the same fault are told apart later, by signature.
+# One run per process at a time; the others wait, up to 100. A second job with the same fault
+# then finds the first one's pull request or issue, instead of paying for its own diagnosis.
 concurrency:
-  group: uipath-autofix-${{ inputs.job_key }}
-  cancel-in-progress: false
+  group: uipath-autofix-${{ inputs.process_key }}
+  queue: max
 
 jobs:
   autofix:
-    uses: marcelocruzrpa/uipath-autofix/.github/workflows/uipath-autofix.yml@v1
+    uses: marcelocruzrpa/uipath-autofix/.github/workflows/uipath-autofix.yml@v2
     permissions:
       contents: write
       pull-requests: write
@@ -69,7 +70,7 @@ jobs:
       # Files and folders a fix may not touch, one per line.
       protected_paths: ""
       toolkit_repository: marcelocruzrpa/uipath-autofix
-      toolkit_ref: v1
+      toolkit_ref: v2
     # Only what the toolkit needs, not every secret in this repo.
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

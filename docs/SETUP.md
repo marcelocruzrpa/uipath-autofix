@@ -6,11 +6,11 @@ The files name the toolkit `marcelocruzrpa/uipath-autofix`. In a fork, replace i
 
 ## 1. Toolkit repo
 
-1. Push this directory to `<owner>/uipath-autofix`. Then tag a release, plus the moving `v1` tag that callers use:
+1. Push this directory to `<owner>/uipath-autofix`. Then tag a release, plus the moving `v2` tag that callers use:
    ```bash
-   git tag -a v1.0.0 -m "v1.0.0" && git tag v1 && git push origin v1.0.0 v1
+   git tag -a v2.0.0 -m "v2.0.0" && git tag v2 && git push origin v2.0.0 v2
    ```
-   For a later release, tag `v1.x.y` the same way, then move `v1` to it: `git tag -f v1 && git push -f origin v1`. Callers pick it up on their next run.
+   For a later release, tag `v2.x.y` the same way, then move `v2` to it: `git tag -f v2 && git push -f origin v2`. Callers pick it up on their next run. A release that removes or renames an input gets a new major tag, and the old one stays where it is.
 2. Project repos must be able to use its reusable workflow:
    - **Public repo:** nothing to do.
    - **Private repo:** go to Settings → Actions → General → Access, and allow repositories owned by the same user or organization. Then add a `TOOLKIT_TOKEN` secret (a fine-grained PAT with Contents: read on the toolkit repo) to each project repo, because the workflow checks the toolkit out to run its scripts.
@@ -67,10 +67,19 @@ The flow starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>
 | `log_tail`, `triage_notes` | no | Last log lines, and what the triage found |
 | `pr_branch` | no | `fix/<name>`: the branch to wait for |
 
-- These inputs appear unredacted in the run log, so leave personal data out of them.
-- The pull request appears on `pr_branch` after the project check. The flow waits up to 60 minutes.
-- No pull request appears when the fix does not pass the check, when the diagnosis finds no code fix, or when the fault is already tracked by another thread. The reason is in an issue or a comment.
-- The flow also reads the workflow's runs and stops when its run has completed without a pull request. It finds the run by the job key in `run-name`, so keep that line in the caller.
+- GitHub prints these inputs in the run log, so the flow removes personal data and credentials before it sends them.
+- **The flow follows its own run.** It asks for the run's id when it starts the workflow (`return_run_details`), then waits until that run is completed.
+- **The result is the name of an artifact** of that run. The flow reads only the name:
+
+  | Artifact | How the run ended |
+  |---|---|
+  | `result-pr-<n>` | It opened pull request `<n>`, on `pr_branch` |
+  | `result-issue-<n>` | The outcome is in issue `<n>`: a diagnosis, or a fix that did not pass the check |
+  | `result-comment-<n>` | The fault already has an open pull request or issue `<n>`, so the run only commented there |
+  | `result-merged-<n>` | The fault is back although its fix, pull request `<n>`, was merged |
+  | none | The run failed, was stopped, or reached the daily limit |
+
+- **One run per process at a time.** The caller's `concurrency` queues the others, up to 100. A second job with the same fault then finds the first one's thread instead of paying for its own diagnosis. A run can therefore wait for a while before it starts.
 - Without the UiPath secrets, the diagnosis uses only what the flow sent.
 
 ## 5. Test
@@ -91,7 +100,7 @@ The flow starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>
   - A fix that does not pass the check adds one repair phase with the same cap, so the ceiling is then $9 on Sonnet and $30 on Opus.
 - **GitHub Actions:** an RPA project is built on Windows, which uses included minutes of a private repo at a higher rate than Linux. Everything else is checked on Linux.
 - **Orchestrator:** 7 API calls per fault (10 with `queue_evidence`), against a tenant budget of 100 per minute. The pipeline never uses `jobs logs --export`, which has a quota of 100 per day.
-- **Dedupe:** a fault that is already tracked (same process and normalized error) only adds a comment, with no new Claude run.
+- **Dedupe:** a fault that is already tracked (same process and normalized error) only adds a comment, with no new Claude run. The normalized error leaves out ids, dates and numbers, but keeps HTTP status codes: 401 and 503 are different faults.
   - Tracked means an open PR, an open issue, or a fix PR merged in the last 7 days. The fault keeps recurring until the fixed package is deployed, and a new diagnosis of already-fixed source would be paid for nothing.
   - One exception: when the open thread is an issue that only holds a diagnosis and the flow now says `fix`, the fix is attempted once. The issue then gets the `uipath-autofix:fix-attempted` label and is not retried.
   - To get a fresh diagnosis, close the thread first.

@@ -37,6 +37,28 @@ describe("fault signature", () => {
     );
   });
 
+  it("keeps HTTP status codes apart", () => {
+    const forms = [
+      (code: number) => `HTTP ${code}`,
+      (code: number) => `HTTP/1.1 ${code} from the server`,
+      (code: number) => `Request failed with HTTP status code: ${code}`,
+      (code: number) => `System.Net.Http.HttpRequestException: Response status code does not indicate success: ${code}.`,
+      (code: number) => `System.Net.WebException: The remote server returned an error: (${code}).`,
+      (code: number) => `StatusCode=${code}`,
+    ];
+    for (const form of forms) {
+      expect(faultSignature("P", form(401)), form(401)).not.toBe(faultSignature("P", form(503)));
+      expect(faultSignature("P", form(503)), form(503)).toBe(faultSignature("P", form(503)));
+    }
+  });
+
+  it("still ignores other numbers next to HTTP", () => {
+    const same = (a: string, b: string) => expect(faultSignature("P", a)).toBe(faultSignature("P", b));
+    same("GET http://crm/api/orders/401 timed out", "GET http://crm/api/orders/503 timed out");
+    same("HTTP 503 after 120 ms, request 88123", "HTTP 503 after 480 ms, request 90417");
+    same("HTTP request 401 timed out", "HTTP request 402 timed out");
+  });
+
   it("keeps a different failing activity a different fault", () => {
     const other = JOBS_GET_INFO.replace('at Assign "Normalize Customer Note"', 'at Assign "Parse Amount"');
     expect(faultSignature("AutofixDemo", other)).not.toBe(faultSignature("AutofixDemo", JOBS_GET_INFO));

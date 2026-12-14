@@ -38,7 +38,7 @@ on:
       uipath_tenant: { type: string, default: "" }
       uipath_authority: { type: string, default: "" }
       toolkit_repository: { type: string, default: "marcelocruzrpa/uipath-autofix" }
-      toolkit_ref: { type: string, default: "v1" }
+      toolkit_ref: { type: string, default: "v2" }
     secrets:
       ANTHROPIC_API_KEY: { required: true }
       UIPATH_CLIENT_ID: { required: false, description: "To read the job; without it the diagnosis uses only what the flow sent" }
@@ -478,6 +478,7 @@ jobs:
         run: printf '.local/\n.autofix/\n' >> project/.git/info/exclude
 
       - name: Open PR or issue
+        id: publish
         working-directory: project
         run: bash "$TOOLKIT_DIR/scripts/publish.sh"
         env:
@@ -500,3 +501,16 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           # The branch the run was started on: the patch was made from it.
           BASE_BRANCH: ${{ github.ref_type == 'branch' && github.ref_name || github.event.repository.default_branch }}
+
+      # The flow waits for this run and reads only the artifact's name: result-pr-<n>,
+      # result-issue-<n>, result-comment-<n> or result-merged-<n>. Without one, the run
+      # failed, was stopped, or reached the daily limit.
+      - name: Report the result
+        if: always() && steps.publish.outputs.result != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: result-${{ steps.publish.outputs.result }}
+          path: project/.autofix/result.txt
+          include-hidden-files: true
+          overwrite: true   # a re-run may end the same way
+          retention-days: 14

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { bash, fakeGh, git, hasPython, noBash, posix, tempDir, tempRepo, TOOLKIT, writeFiles } from "./helpers.mjs";
+import { bash, fakeGh, git, hasPython, noBash, posix, tempDir, tempFile, tempRepo, TOOLKIT, writeFiles } from "./helpers.mjs";
 
 const XAML = (label) =>
   `<Activity x:Class="Main" xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"><Sequence DisplayName="${label}" /></Activity>`;
@@ -25,6 +25,7 @@ function publish({ autofix = {}, env = {}, open = "", merged = "", prCreateFails
   writeFiles(repo, Object.fromEntries(Object.entries(autofix).map(([k, v]) => [`.autofix/${k}`, typeof v === "string" ? v : JSON.stringify(v)])));
   before(remote, repo);
   const gh = fakeGh();
+  const output = tempFile("output", "");
   const r = bash("publish.sh", [], {
     cwd: repo,
     path: gh.bin,
@@ -42,7 +43,7 @@ function publish({ autofix = {}, env = {}, open = "", merged = "", prCreateFails
       GITHUB_RUN_ID: "42",
       GITHUB_RUN_ATTEMPT: "1",
       GITHUB_STEP_SUMMARY: "",
-      GITHUB_OUTPUT: "",
+      GITHUB_OUTPUT: posix(output),
       FAKE_GH_LOG: posix(gh.log),
       FAKE_GH_OPEN: open,
       FAKE_GH_MERGED: merged,
@@ -61,6 +62,9 @@ function publish({ autofix = {}, env = {}, open = "", merged = "", prCreateFails
     remote,
     body: read("body.md"),
     comment: read("comment.md"),
+    /** What the waiting flow gets to see. */
+    result: readFileSync(output, "utf8").match(/^result=(.*)$/m)?.[1],
+    resultFile: read("result.txt"),
   };
 }
 
@@ -201,6 +205,34 @@ describe("publish.sh", { skip }, () => {
     assert.equal(r.code, 0, r.out);
     assert.match(r.call("issue|comment|"), /^issue\|comment\|9\|/);
     assert.equal(r.call("issue|edit|"), undefined);
+  });
+});
+
+// The FaultTriage flow reads only this, as the name of an artifact: result-<kind>-<number>.
+describe("publish.sh reports how the run ended", { skip }, () => {
+  const diagnosed = { "diagnose.json": DIAGNOSIS, "diagnose-run.json": { num_turns: 5, total_cost_usd: 0.2 } };
+  const skipped = { "decision.json": { decision: { reason: "fix · sonnet" } } };   // Claude did not run
+  const reports = (expected, options) => {
+    const r = publish(options);
+    assert.equal(r.code, 0, r.out);
+    assert.equal(r.result, expected, r.out);
+    assert.equal(r.resultFile, `${expected}\n`);
+  };
+
+  it("pr: a new pull request", () => reports("pr-7", { autofix: fixRun, env: fixEnv }));
+  it("issue: a new issue", () => reports("issue-8", { autofix: diagnosed, env: { ACTION: "investigate" } }));
+  it("issue: a fix that could not become a pull request", () => reports("issue-8", { autofix: fixRun, env: fixEnv, prCreateFails: true }));
+  it("issue: a fix attempt that failed for an issue that is already open", () =>
+    reports("issue-9", { autofix: fixRun, env: { ...fixEnv, STUDIO: "failed" }, open: "9\tissue\tfalse" }));
+  it("comment: the same fault again, on an open pull request", () => reports("comment-5", { autofix: skipped, env: { ACTION: "fix" }, open: "5\tpr\tfalse" }));
+  it("comment: the same fault again, on an open issue", () => reports("comment-9", { autofix: skipped, env: { ACTION: "fix" }, open: "9\tissue\ttrue" }));
+  it("merged: the fault is back after its fix was merged", () => reports("merged-3", { autofix: skipped, env: { ACTION: "fix" }, merged: "3" }));
+
+  it("nothing when the run failed", () => {
+    const r = publish({ autofix: fixRun, env: { ...fixEnv, PR_BRANCH: "main" } });
+    assert.equal(r.code, 1);
+    assert.equal(r.result, undefined);
+    assert.equal(r.resultFile, null);
   });
 });
 
