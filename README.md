@@ -59,7 +59,7 @@ In our test runs on small projects, all with Sonnet, an RPA fix took 5 to 10 min
 1. Copy [`templates/project-caller.yml`](templates/project-caller.yml) to `.github/workflows/uipath-autofix.yml` in the project repo.
 2. Add the `ANTHROPIC_API_KEY` secret. Add `UIPATH_CLIENT_ID`, `UIPATH_CLIENT_SECRET` and the variable `UIPATH_TENANT` so it can read the job.
 3. Allow GitHub Actions to create pull requests, in the repo's Actions settings.
-4. Tell the flow about the process: a `TriageProcess` row for the repo, and its owners in `SolutionTeamAssignee`, both in Data Fabric.
+4. Tell the flow about the process: one row per application in the Data Fabric table `FaultTriageConfig`, with the owners and the repo.
 
 The full steps and the per-project settings are in [docs/SETUP.md](docs/SETUP.md). Those settings include an off switch, protected folders, a daily limit and draft pull requests.
 

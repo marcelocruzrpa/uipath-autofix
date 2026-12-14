@@ -53,8 +53,8 @@ The files name the toolkit `marcelocruzrpa/uipath-autofix`. In a fork, replace i
 
 The FaultTriage Maestro flow is the only trigger. For each process:
 
-1. Add a `TriageProcess` row in Data Fabric: `processKey`, `repoOwner`, `repoName`, `workflowFile` (`uipath-autofix.yml`) and `baseBranch`.
-2. Add its owners in `SolutionTeamAssignee`. The flow ignores processes without rows there.
+1. Add a row to the Data Fabric table `FaultTriageConfig` for each application the process uses: `processName`, `appName`, `appDescription`, the owners (`platformOwner`, `credentialsOwner`, `codeReviewer`), `repo` (`owner/name`) and `baseBranch` (empty means `main`).
+2. Add one for the robot's own work too, such as reading files and calculating. The flow ignores processes without rows.
 
 The flow starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>/actions/workflows/uipath-autofix.yml/dispatches`) and these inputs:
 
