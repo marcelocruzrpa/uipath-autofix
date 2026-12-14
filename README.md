@@ -97,7 +97,6 @@ npm test     # needs bash, git, and python3 or python
 |---|---|
 | [uipath-fault-triage](https://github.com/marcelocruzrpa/uipath-fault-triage) (private for now) | The Maestro flow: decides what to do with a fault, starts the fix and asks for approval |
 | **uipath-autofix** (this repo) | The GitHub Action: finds the cause and opens a pull request with the fix |
-| [invoice-entry-demo](https://github.com/marcelocruzrpa/invoice-entry-demo) (private) | An example UiPath project that uses both |
 
 ## License
 
