@@ -28,10 +28,10 @@ describe("run-claude.sh", { skip: noBash }, () => {
     const r = bash("run-claude.sh", [name], {
       cwd,
       path,
-      env: { TOOLKIT_DIR: posix(toolkit), ARGS: posix(args), MODEL: "m", MAX_TURNS: "1", BUDGET_USD: "1", JOB_KEY: "j", PROCESS_KEY: "p", MODE: "fix", ANTHROPIC_API_KEY: "x", PROTECTED_PATHS: "", GITHUB_OUTPUT: "" },
+      env: { TOOLKIT_DIR: posix(toolkit), ARGS: posix(args), MODEL: "m", EFFORT: "high", MAX_TURNS: "1", BUDGET_USD: "1", JOB_KEY: "j", PROCESS_KEY: "p", MODE: "fix", ANTHROPIC_API_KEY: "x", PROTECTED_PATHS: "", GITHUB_OUTPUT: "" },
     });
     const all = existsSync(args) ? readFileSync(args, "utf8").split("\n") : [];
-    return { ...r, toolkit, denied: all.slice(all.indexOf("--disallowedTools") + 1), script: readFileSync(join(toolkit, "scripts", "run-claude.sh"), "utf8") };
+    return { ...r, toolkit, args: all, denied: all.slice(all.indexOf("--disallowedTools") + 1), script: readFileSync(join(toolkit, "scripts", "run-claude.sh"), "utf8") };
   }
   const original = readFileSync(join(ROOT, "scripts", "run-claude.sh"), "utf8");
 
@@ -41,6 +41,14 @@ describe("run-claude.sh", { skip: noBash }, () => {
     for (const option of ["--destination", "-d", "--output-dir", "--log-file"]) assert.ok(denied.includes(`Bash(uip * ${option}*)`), option);
     for (const command of ["* --export*", "*attachments*download*", "*healing-data*"]) assert.ok(denied.includes(`Bash(uip or ${command})`), command);
     assert.ok(phase("fix").denied.includes("Bash"), "no shell at all in the fix phase");
+  });
+
+  it("passes the effort on in every phase", () => {
+    for (const name of ["diagnose", "fix", "repair"]) {
+      const { args, code, out } = phase(name);
+      assert.equal(code, 0, out);
+      assert.equal(args[args.indexOf("--effort") + 1], "high", name);
+    }
   });
 
   it("keeps the toolkit read-only while the model works, and lets the runner clean up afterwards", () => {

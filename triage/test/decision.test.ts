@@ -8,7 +8,11 @@ describe("decision", () => {
   it("keeps our model ids and caps, whatever id the flow names", () => {
     expect(tierOf("claude-opus-5-5")).toBe("opus");
     expect(tierOf("sonnet")).toBe("sonnet");
-    expect(decide({ action: "fix", tier: tierOf("claude-opus-9-9") }, here, models)).toMatchObject({ action: "fix", model: models.opus.id, max_turns: models.opus.maxTurns, budget_usd: models.opus.budgetUsd, changed_because: null });
+    expect(decide({ action: "fix", tier: tierOf("claude-opus-9-9") }, here, models)).toMatchObject({ action: "fix", model: models.opus.id, effort: models.opus.effort, max_turns: models.opus.maxTurns, budget_usd: models.opus.budgetUsd, changed_because: null });
+  });
+
+  it("names an effort for each model that Claude Code knows, so that its default does not decide", () => {
+    for (const m of Object.values(models)) expect(["low", "medium", "high", "xhigh", "max"], m.id).toContain(m.effort);
   });
 
   it("refuses another model family or action", () => {

@@ -1,4 +1,4 @@
 {
-  "sonnet": { "id": "claude-sonnet-5-5", "maxTurns": 40, "budgetUsd": 3 },
-  "opus": { "id": "claude-opus-5-5", "maxTurns": 60, "budgetUsd": 10 }
+  "sonnet": { "id": "claude-sonnet-5-5", "effort": "high", "maxTurns": 40, "budgetUsd": 3 },
+  "opus": { "id": "claude-opus-5-5", "effort": "high", "maxTurns": 60, "budgetUsd": 10 }
 }

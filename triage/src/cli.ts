@@ -20,6 +20,7 @@ function writeOutputs(d: Decision, signature: string, decisionSha256: string) {
     action: d.action,
     tier: d.tier,
     model: d.model,
+    effort: d.effort,
     max_turns: d.max_turns,
     budget_usd: d.budget_usd,
     signature,

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run one headless Claude Code phase inside the project checkout (cwd).
 #   usage: run-claude.sh diagnose|fix|repair
-#   env:   TOOLKIT_DIR, MODEL, MAX_TURNS, BUDGET_USD, JOB_KEY, PROCESS_KEY, MODE,
+#   env:   TOOLKIT_DIR, MODEL, EFFORT, MAX_TURNS, BUDGET_USD, JOB_KEY, PROCESS_KEY, MODE,
 #          ANTHROPIC_API_KEY; optional PROTECTED_PATHS (one per line) and
 #          UIPATH_ACCESS=false when uip is not logged in
 # Writes .autofix/<phase>-run.json (full CLI result) and .autofix/<phase>.json (structured
@@ -9,7 +9,7 @@
 set -uo pipefail
 
 PHASE="${1:?usage: run-claude.sh diagnose|fix|repair}"
-: "${TOOLKIT_DIR:?}" "${MODEL:?}" "${MAX_TURNS:?}" "${BUDGET_USD:?}" "${JOB_KEY:?}" "${PROCESS_KEY:?}"
+: "${TOOLKIT_DIR:?}" "${MODEL:?}" "${EFFORT:?}" "${MAX_TURNS:?}" "${BUDGET_USD:?}" "${JOB_KEY:?}" "${PROCESS_KEY:?}"
 export DISABLE_AUTOUPDATER=1
 # Keep credentials (ANTHROPIC_API_KEY and the like) out of the environment of the Bash
 # commands the model runs; Claude Code keeps its own key for API calls. Setting the
@@ -88,9 +88,10 @@ chmod -R a-w "$TOOLKIT_DIR" || echo "::warning::The toolkit could not be made re
 # --setting-sources user: the skills plugin is enabled in the runner's user settings. The
 # project repository's own .claude/settings files are left out, so nothing committed there
 # can add to the allowlist above.
-echo "::group::claude $PHASE (model=$MODEL, max_turns=$MAX_TURNS, budget=\$$BUDGET_USD)"
+echo "::group::claude $PHASE (model=$MODEL, effort=$EFFORT, max_turns=$MAX_TURNS, budget=\$$BUDGET_USD)"
 claude -p "$PROMPT" \
   --model "$MODEL" \
+  --effort "$EFFORT" \
   --max-turns "$MAX_TURNS" \
   --max-budget-usd "$BUDGET_USD" \
   --permission-mode dontAsk \

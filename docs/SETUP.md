@@ -63,7 +63,7 @@ The flow starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>
 |---|---|---|
 | `job_key`, `process_key` | yes | The faulted job |
 | `decided_action` | yes | `fix` (the flow only starts the Action for a code fix), or `investigate` |
-| `decided_model` | yes | `sonnet`, `opus` or a model id of either. The id, turn and dollar caps come from `triage/models.json`. |
+| `decided_model` | yes | `sonnet`, `opus` or a model id of either. The id, effort, turn and dollar caps come from `triage/models.json`. |
 | `info` | yes | The job's error text. With it, the run works even when the job cannot be read. |
 | `log_tail`, `triage_notes` | no | Last log lines, and what the triage found |
 | `pr_branch` | no | `fix/<name>`: the branch to wait for |
@@ -99,7 +99,7 @@ The flow starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>
 
 ## Costs and limits
 
-- **Claude:** per-model turn and dollar caps are in `triage/models.json`. Sonnet defaults to 40 turns and $3, Opus to 60 turns and $10. The caps apply to each phase, and a fix run has two (diagnose, then fix), so the ceiling for one fault is $6 on Sonnet and $20 on Opus. The PR or issue shows the actual cost.
+- **Claude:** the effort and the turn and dollar caps of each model are in `triage/models.json`. Both models run at `high` effort: more thorough than the `medium` that Claude Code uses by default, but slower and more expensive. Sonnet defaults to 40 turns and $3, Opus to 60 turns and $10. The caps apply to each phase, and a fix run has two (diagnose, then fix), so the ceiling for one fault is $6 on Sonnet and $20 on Opus. The PR or issue shows the actual cost.
   - A fix that does not pass the check adds one repair phase with the same cap, so the ceiling is then $9 on Sonnet and $30 on Opus.
 - **GitHub Actions:** an RPA project is built on Windows, which uses included minutes of a private repo at a higher rate than Linux. Everything else is checked on Linux.
 - **Orchestrator:** 7 API calls per fault (10 with `queue_evidence`), against a tenant budget of 100 per minute. The pipeline never uses `jobs logs --export`, which has a quota of 100 per day.

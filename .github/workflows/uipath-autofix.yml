@@ -75,6 +75,7 @@ jobs:
       action: ${{ steps.decide.outputs.action }}
       tier: ${{ steps.decide.outputs.tier }}
       model: ${{ steps.decide.outputs.model }}
+      effort: ${{ steps.decide.outputs.effort }}
       max_turns: ${{ steps.decide.outputs.max_turns }}
       budget_usd: ${{ steps.decide.outputs.budget_usd }}
       signature: ${{ steps.decide.outputs.signature }}
@@ -204,6 +205,7 @@ jobs:
       MODE: ${{ needs.triage.outputs.action }}
       TIER: ${{ needs.triage.outputs.tier }}
       MODEL: ${{ needs.triage.outputs.model }}
+      EFFORT: ${{ needs.triage.outputs.effort }}
       MAX_TURNS: ${{ needs.triage.outputs.max_turns }}
       BUDGET_USD: ${{ needs.triage.outputs.budget_usd }}
     steps:
@@ -341,6 +343,7 @@ jobs:
     env:
       MODE: ${{ needs.triage.outputs.action }}
       MODEL: ${{ needs.triage.outputs.model }}
+      EFFORT: ${{ needs.triage.outputs.effort }}
       MAX_TURNS: ${{ needs.triage.outputs.max_turns }}
       BUDGET_USD: ${{ needs.triage.outputs.budget_usd }}
       UIPATH_ACCESS: "false"
