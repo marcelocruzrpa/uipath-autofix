@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { hasCredential, redact, text } from "../lib/scrub.mjs";
+import { hasCredential, redact, text, titleLine } from "../lib/scrub.mjs";
 import { correlate } from "../queue-evidence.mjs";
 import { isSensitiveKey, scrub } from "../scrub-evidence.mjs";
 import { bash, fakeGh, noBash, posix, tempDir, tempFile, writeFiles } from "./helpers.mjs";
@@ -18,6 +18,23 @@ describe("redaction", () => {
 
   it("still finds an e-mail address after text() has defused the mention", () => {
     assert.equal(redact(text("to jo@example.com now")), "to [EMAIL] now");
+  });
+
+  it("breaks mentions, also as an entity, and links to issues, without a visible change", () => {
+    const visible = (s) => text(s).replaceAll("\u200b", "");
+    for (const s of ["&#64;octocat", "&commat;octocat", "&#x40;octocat", "closes #12", "a && b", "R&D, # 1"]) assert.equal(visible(s), s);
+    for (const s of ["&#64;octocat", "&commat;octocat", "&#x40;octocat"]) assert.doesNotMatch(text(s), /&[#a-z]/, s);
+    for (const t of [text, titleLine]) {
+      assert.doesNotMatch(t("closes #12, fixes acme/app#3, GH-4, gh-5"), /#\d|gh-\d/i);
+      for (const word of ["closes", "Fix", "fixed:", "resolves"]) assert.doesNotMatch(t(`${word} https://github.com/a/b/issues/12`), /\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b/i, word);
+    }
+    for (const s of ["a && b", "see https://github.com/a/b/issues/12", "https://x.test/?tid=1&fid=2", "fix the selector in a/issues"]) assert.equal(text(s), s);
+  });
+
+  it("removes a card number that is stored as a number, and keeps ids and timestamps", () => {
+    assert.equal(scrub('{"cartao": 4111111111111111, "amex": 378282246310005}'), '{"cartao":"[CARD]","amex":"[CARD]"}');
+    const kept = { Id: 4111111111111112, ms: 1786000000000, us: 1786000000000008, ticks: 639000000000000000, n: -4111111111111111, x: 4.5 };
+    assert.deepEqual(scrub(kept), kept);
   });
 
   it("does not treat personal data as a credential, so a fix may touch a test address", () => {

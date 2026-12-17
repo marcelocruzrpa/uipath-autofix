@@ -59,8 +59,17 @@ function scrubText(text) {
   return redact(text);
 }
 
+/** A card number that is stored as a number. The check digit keeps most ids and timestamps. */
+function isCard(n) {
+  const digits = String(n);
+  if (!/^[2-6]\d{14,15}$/.test(digits)) return false;
+  const sum = [...digits].reverse().reduce((s, d, i) => s + (i % 2 ? [0, 2, 4, 6, 8, 1, 3, 5, 7, 9][d] : Number(d)), 0);
+  return sum % 10 === 0;
+}
+
 export function scrub(node) {
   if (typeof node === "string") return scrubText(node);
+  if (typeof node === "number" && isCard(node)) return "[CARD]";
   if (Array.isArray(node)) return node.map(scrub);
   if (!node || typeof node !== "object") return node;
   return Object.fromEntries(

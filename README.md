@@ -24,7 +24,7 @@ flowchart TD
 |---|---|---|
 | The fix passes the check | A pull request with the root cause, the change, the check result and the cost | Asks the owner for approval, then merges |
 | The fix does not pass, or the cause is not in the code | An issue with the diagnosis and the reason | Gives the code reviewer a task with the link |
-| The fault already has an open PR or issue | A comment there. Claude does not run | Ends |
+| The fault already has an open PR or issue | A comment there. Claude does not run | Ends if someone has an open task for it. If not, gives the code reviewer a task |
 | The fault is back after its fix was merged | A comment on the merged PR. Claude does not run | Gives the code reviewer a task |
 | The run fails, is stopped, or reaches the daily limit | Nothing, only the run itself | Gives the code reviewer a task |
 
@@ -56,7 +56,7 @@ In our test runs on small projects, all with Sonnet, an RPA fix took 5 to 10 min
 
 ## Add a project
 
-1. Copy [`templates/project-caller.yml`](templates/project-caller.yml) to `.github/workflows/uipath-autofix.yml` in the project repo.
+1. Copy [`templates/project-caller.yml`](templates/project-caller.yml) to `.github/workflows/uipath-autofix.yml` on the default branch of the project repo, and on the branch to fix if that is another one.
 2. Add the `ANTHROPIC_API_KEY` secret. Add `UIPATH_CLIENT_ID`, `UIPATH_CLIENT_SECRET` and the variable `UIPATH_TENANT` so it can read the job.
 3. Allow GitHub Actions to create pull requests, in the repo's Actions settings.
 4. Tell the flow about the process: one row per application in the Data Fabric table `FaultTriageConfig`, with the owners and the repo.

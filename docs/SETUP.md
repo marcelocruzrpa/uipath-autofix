@@ -27,14 +27,14 @@ The files name the toolkit `marcelocruzrpa/uipath-autofix`. In a fork, replace i
 5. Check it locally from an empty folder:
    ```bash
    UIPATH_CLIENT_ID=... UIPATH_CLIENT_SECRET=... UIPATH_TENANT=DefaultTenant UIPATH_AUTHORITY=https://cloud.uipath.com \
-     bash scripts/uip-login.sh
+     bash <path to uipath-autofix>/scripts/uip-login.sh
    ```
    - Use your own host for `UIPATH_AUTHORITY`, for example `https://staging.uipath.com`, or an Automation Suite URL.
    - This replaces your saved `uip` login on that machine. Run `uip login` again afterwards.
 
 ## 3. Each UiPath project repo
 
-1. Copy `templates/project-caller.yml` to `.github/workflows/uipath-autofix.yml`.
+1. Copy `templates/project-caller.yml` to `.github/workflows/uipath-autofix.yml` on the default branch, because GitHub only starts a workflow that is there. If the process has another `baseBranch` (step 4), add the file there too: that is the branch the flow starts it on.
 2. **Secrets:** `ANTHROPIC_API_KEY` always. `UIPATH_CLIENT_ID` and `UIPATH_CLIENT_SECRET` to read the job from Orchestrator. Plus `TOOLKIT_TOKEN` if the toolkit is private. Organization-level secrets work too.
 3. **Variables:** `UIPATH_TENANT`, plus `UIPATH_AUTHORITY` if you are not on `cloud.uipath.com`. There is no organization variable: for an external application the organization is fixed by its App ID.
 4. **This project's settings** are inputs in the caller:
@@ -45,9 +45,10 @@ The files name the toolkit `marcelocruzrpa/uipath-autofix`. In a fork, replace i
    | `protected_paths` | none | Files and folders a fix may not touch, one per line, such as test data. |
    | `max_per_day` | 20 | New PRs and issues in 24 hours before Claude is no longer started. `0` means no limit. |
    | `merged_within_days` | 7 | How long a merged fix still counts as tracking the fault. Use `0` in a demo repo that replays the same fault. |
-   | `draft_pr` | false | Open pull requests as drafts. |
+   | `draft_pr` | false | Open pull requests as drafts. GitHub does not merge a draft, so mark it as ready for review before you approve it in Action Center. Otherwise you get a task "Not merged". |
    | `queue_evidence` | false | Add the queue items the job was working on. They are matched by time, because a queue item has no job key. |
 5. **Settings → Actions → General:** enable *Allow GitHub Actions to create and approve pull requests*. To keep it off, add a `PR_TOKEN` secret instead: a fine-grained PAT for the repo with *Pull requests: Read and write* and *Contents: Read* (`gh pr create` reads the default branch). If neither is there, a validated fix is still pushed to its branch and reported in an issue that links to it, so you can open the pull request by hand.
+6. **Branch rules stay in force.** The flow squash-merges an approved fix, so allow squash merging in the repo. An approval in Action Center is not a review on GitHub: if the branch requires a review or checks, complete them on GitHub first, then approve in Action Center. Otherwise GitHub refuses the merge and you get a task "Not merged".
 
 ## 4. Connect it to FaultTriage
 
@@ -75,7 +76,7 @@ The flow starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>
   |---|---|
   | `result-pr-<n>` | It opened pull request `<n>`, on `pr_branch` |
   | `result-issue-<n>` | The outcome is in issue `<n>`: a diagnosis, or a fix that did not pass the check |
-  | `result-comment-<n>` | The fault already has an open pull request or issue `<n>`, so the run only commented there |
+  | `result-comment-<n>` | The fault already has an open pull request or issue `<n>`, so the run only commented there. The flow gives a person a task if nobody has one |
   | `result-merged-<n>` | The fault is back although its fix, pull request `<n>`, was merged |
   | none | The run failed, was stopped, or reached the daily limit |
 
@@ -90,6 +91,8 @@ The flow starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>
    - Check the `permission denied` notices in the *Diagnose* step log, and that the log shows the `uipath-troubleshoot` skill being loaded. Claude runs with `--setting-sources user`, so it reads the runner's user settings (where the skills plugin is enabled) and ignores any `.claude/settings` committed in the project repo.
    - The allowlist in `scripts/run-claude.sh` is deliberately narrow: `uip or …`, `uip traces spans get …`, `uip docsai ask …`, and `tee` and `mkdir` under `.local/investigations/`. Widen it only for a specific read-only command the investigation actually needs. Do not add wildcards for `find`, `grep`, `jq` or `uip` as a whole: `find -exec` runs anything, and `uip` also installs packages and runs local code.
    - The script sets `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`. It keeps the API key out of the commands Claude runs, and Claude Code then runs those commands in its own sandbox.
+     - The sandbox needs `bubblewrap` and `socat`. On a GitHub-hosted runner, `scripts/install-sandbox.sh` installs what is missing and lifts Ubuntu's restriction on unprivileged user namespaces. On your own runner, install both once. The run says so when one is missing: without `bubblewrap` Claude does not start.
+     - Without `socat` the commands fail, and the log still says `denials=0`. Claude then works only with the evidence that was collected before.
      - If Bash commands fail to start on your runner, that sandbox could not be set up. A likely cause on Ubuntu 24.04 runners is the default restriction on unprivileged user namespaces; a step running `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` before the Claude steps lifts it.
      - Setting the variable to `0` is the last resort: it hands the API key to every command the model runs.
    - The `autofix` artifact keeps the full Claude result JSON, and the `investigation` artifact keeps the troubleshoot notes.
@@ -100,7 +103,7 @@ The flow starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>
   - A fix that does not pass the check adds one repair phase with the same cap, so the ceiling is then $9 on Sonnet and $30 on Opus.
 - **GitHub Actions:** an RPA project is built on Windows, which uses included minutes of a private repo at a higher rate than Linux. Everything else is checked on Linux.
 - **Orchestrator:** 7 API calls per fault (10 with `queue_evidence`), against a tenant budget of 100 per minute. The pipeline never uses `jobs logs --export`, which has a quota of 100 per day.
-- **Dedupe:** a fault that is already tracked (same process and normalized error) only adds a comment, with no new Claude run. The normalized error leaves out ids, dates and numbers, but keeps HTTP status codes: 401 and 503 are different faults.
+- **Dedupe:** a fault that is already tracked (same process and normalized error) only adds a comment, with no new Claude run. The normalized error is the exception, the next line of its message and the place: the activities of a workflow, or in code the innermost function of the project. It leaves out ids, dates and numbers, but keeps HTTP status codes: 401 and 503 are different faults.
   - Tracked means an open PR, an open issue, or a fix PR merged in the last 7 days. The fault keeps recurring until the fixed package is deployed, and a new diagnosis of already-fixed source would be paid for nothing.
-  - One exception: when the open thread is an issue that only holds a diagnosis and the flow now says `fix`, the fix is attempted once. The issue then gets the `uipath-autofix:fix-attempted` label and is not retried.
+  - One exception: when the open thread is an issue that only holds a diagnosis and the flow now says `fix`, the fix is attempted once. The issue then gets the `uipath-autofix:fix-attempted` label and is not retried. A run that was stopped, or that Claude refused (a rejected key, no credit), is no attempt. One that reached its time limit is.
   - To get a fresh diagnosis, close the thread first.

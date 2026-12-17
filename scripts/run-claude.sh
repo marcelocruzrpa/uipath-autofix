@@ -54,8 +54,12 @@ case "$PHASE" in
       "Bash(uip or *)" "Bash(uip traces spans get *)" "Bash(uip docsai ask *)"
       "Bash(tee .local/investigations/*)" "Bash(tee -a .local/investigations/*)"
       "Bash(mkdir -p .local/investigations*)")
-    # --export has a quota of 100 a day and writes a file wherever --destination points.
-    DENIED+=("Bash(uip login *)" "Bash(uip logout *)" "Bash(uip or * --export*)" "Bash(git *)")
+    # --export has a quota of 100 a day. It and the options after it write a file to any path, and the
+    # next steps run scripts and programs with the API key in their environment.
+    DENIED+=("Bash(uip login *)" "Bash(uip logout *)" "Bash(git *)" "Bash(uip or * --export*)"
+      "Bash(uip * --destination*)" "Bash(uip * -d*)" "Bash(uip * --output-dir*)" "Bash(uip * --log-file*)"
+      # These two take the path in --output as well, which every command has for its format.
+      "Bash(uip or *attachments*download*)" "Bash(uip or *healing-data*)")
     deny_writes "${PROTECTED[@]}"
     SCHEMA="$TOOLKIT_DIR/schemas/diagnosis.schema.json"
     ;;
@@ -74,6 +78,12 @@ esac
 PROJECT_RULES="$(cat "$TOOLKIT_DIR/prompts/project-rules.md")"
 export PROJECT_RULES
 PROMPT="$(node "$TOOLKIT_DIR/scripts/render-prompt.mjs" "$TOOLKIT_DIR/prompts/$PHASE.md")"
+
+# The next steps run these scripts with the API key, so nothing may change them while the model
+# works, whatever a command of its allowlist can write. Writable again afterwards: the runner has
+# to clean up.
+trap 'chmod -R u+w "$TOOLKIT_DIR"' EXIT
+chmod -R a-w "$TOOLKIT_DIR" || echo "::warning::The toolkit could not be made read-only for this phase"
 
 # --setting-sources user: the skills plugin is enabled in the runner's user settings. The
 # project repository's own .claude/settings files are left out, so nothing committed there

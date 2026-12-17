@@ -175,6 +175,48 @@ describe("publish.sh", { skip }, () => {
     assert.equal(r.call("issue|create|"), undefined);
   });
 
+  it("does not count a run that Claude never started as a fix attempt, so the next fault tries again", () => {
+    const refused = { "diagnose-run.json": { is_error: true, result: "invalid x-api-key", num_turns: 1, total_cost_usd: 0 } };
+    const fresh = publish({ autofix: refused, env: { ACTION: "fix" } });
+    assert.equal(fresh.code, 0, fresh.out);
+    assert.doesNotMatch(fresh.call("issue|create|"), /fix-attempted/);
+    assert.match(fresh.body, /Claude could not run/);
+    assert.equal(publish({ autofix: refused, env: { ACTION: "fix" }, open: "9\tissue\tfalse" }).call("issue|edit|"), undefined);
+    assert.doesNotMatch(publish({ autofix: { "diagnose-run.json": "" }, env: { ACTION: "fix" } }).call("issue|create|"), /fix-attempted/);
+  });
+
+  it("counts a run that reached its time limit, because the next one would cost the same again", () => {
+    for (const autofix of [{ "diagnose-run.json": "" }, {}]) {
+      const r = publish({ autofix, env: { ACTION: "fix", CLAUDE_RESULT: "cancelled" } });
+      assert.equal(r.result, "issue-8");
+      assert.match(r.call("issue|create|"), /fix-attempted/);
+      assert.match(r.body, /time limit/);
+    }
+  });
+
+  it("gives the reason of this run in the comment on an older issue, and only there", () => {
+    const failed = { ...fixRun, "fix.json": { summary: "s", caveats: [] }, "studio.txt": "Main.xaml: BC30456" };
+    const onIssue = publish({ autofix: failed, env: { ...fixEnv, STUDIO: "failed" }, open: "9\tissue\tfalse" });
+    assert.match(onIssue.comment, /Why there is no PR[^]*does not pass UiPath's check[^]*BC30456[^]*fix\.patch/);
+    const refused = { "diagnose-run.json": { is_error: true, result: "Credit balance is too low", total_cost_usd: 0 } };
+    assert.match(publish({ autofix: refused, env: { ACTION: "fix" }, open: "9\tissue\tfalse" }).comment, /Claude could not run: `Credit balance is too low`/);
+    const comment = (autofix, env = {}) => publish({ autofix, env: { ACTION: "fix", ...env }, open: "9\tissue\tfalse" }).comment;
+    for (const c of [comment({}, { CLAUDE_RESULT: "cancelled" }), comment({ "diagnose-run.json": { subtype: "error_max_turns", total_cost_usd: 2 } })]) assert.match(c, /turn, budget or time limit/);
+    const diagnosed = { "diagnose.json": DIAGNOSIS, "diagnose-run.json": { total_cost_usd: 0.2 } };
+    assert.match(comment(diagnosed, { CLAUDE_RESULT: "cancelled" }), /Claude did not finish the fix/);
+    assert.match(comment({ ...diagnosed, "fix-run.json": { subtype: "error_max_turns" } }), /Claude did not finish the fix/);
+    assert.doesNotMatch(comment(diagnosed), /did not finish/);
+    const onPr = publish({ autofix: failed, env: { ...fixEnv, STUDIO: "failed" }, open: "5\tpr\tfalse" });
+    assert.doesNotMatch(onPr.comment, /Why there is no PR/);
+    const again = publish({ autofix: { "decision.json": { decision: { reason: "fix" } } }, env: { ACTION: "fix" }, open: "9\tissue\ttrue" });
+    assert.match(again.comment, /Run: \S+\n$/);
+  });
+
+  it("counts an attempt that cost something but ended without a diagnosis", () => {
+    const r = publish({ autofix: { "diagnose-run.json": { subtype: "error_max_turns", num_turns: 40, total_cost_usd: 2.9 } }, env: { ACTION: "fix" } });
+    assert.match(r.call("issue|create|"), /fix-attempted/);
+  });
+
   it("opens a new thread after a merged fix when Claude did run", () => {
     const r = publish({ autofix: fixRun, env: fixEnv, merged: "3" });
     assert.equal(r.code, 0, r.out);
@@ -227,6 +269,9 @@ describe("publish.sh reports how the run ended", { skip }, () => {
   it("comment: the same fault again, on an open pull request", () => reports("comment-5", { autofix: skipped, env: { ACTION: "fix" }, open: "5\tpr\tfalse" }));
   it("comment: the same fault again, on an open issue", () => reports("comment-9", { autofix: skipped, env: { ACTION: "fix" }, open: "9\tissue\ttrue" }));
   it("merged: the fault is back after its fix was merged", () => reports("merged-3", { autofix: skipped, env: { ACTION: "fix" }, merged: "3" }));
+
+  it("merged: also when an older issue is still open", () => reports("merged-3", { autofix: skipped, env: { ACTION: "fix" }, open: "9\tissue\ttrue", merged: "3" }));
+  it("issue: Claude could not run, each time", () => reports("issue-9", { autofix: { "diagnose-run.json": { is_error: true, total_cost_usd: 0 } }, env: { ACTION: "fix" }, open: "9\tissue\tfalse" }));
 
   it("nothing when the run failed", () => {
     const r = publish({ autofix: fixRun, env: { ...fixEnv, PR_BRANCH: "main" } });

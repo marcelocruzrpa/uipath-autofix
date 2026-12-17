@@ -62,6 +62,7 @@ echo "::group::Install Claude Code ${CLAUDE_CODE_VERSION}"
 export DISABLE_AUTOUPDATER=1
 npm install -g --no-fund --no-audit "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
 claude --version
+bash "$(dirname "${BASH_SOURCE[0]}")/install-sandbox.sh"
 echo "::endgroup::"
 
 # The UiPath skills ship as a Claude Code plugin (uipath@uipath-marketplace); `uip skills

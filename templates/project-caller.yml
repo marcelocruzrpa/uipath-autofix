@@ -1,4 +1,5 @@
-# Copy to <uipath-project-repo>/.github/workflows/uipath-autofix.yml
+# Copy to <uipath-project-repo>/.github/workflows/uipath-autofix.yml, on the default branch and on
+# the branch to fix if that is another one.
 #
 # Started by the FaultTriage Maestro flow, which has already decided that this fault needs a
 # code fix and with which model. The input names are the contract with that flow.
