@@ -10,7 +10,8 @@
 #   job's artifact, stages the patch itself and judges what git actually staged, and keeps
 #   the triage decision only when it matches the hash the triage job reported.
 # - The UiPath External Application has read-only scopes.
-# - Personal data is removed from the evidence before Claude or an artifact gets it.
+# - The values of arguments are removed from the evidence before Claude or an artifact gets it.
+#   Logs and error texts are used as they are: robots must not log personal data or secrets.
 # - A fix that does not pass the check never becomes a pull request.
 # - A fault that is already tracked (an open PR or issue, or a fix merged in the last days)
 #   gets a comment, not another Claude run.
@@ -166,7 +167,7 @@ jobs:
           MAX_PER_DAY: ${{ inputs.max_per_day }}
 
       # Also when a later step fails: the evidence and its .stderr files are what explain why. Not when
-      # the evidence step itself was stopped: its last act is to remove the personal data.
+      # the evidence step itself was stopped: its last act is to remove the argument values.
       - name: Upload evidence and decision
         if: always() && steps.evidence.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

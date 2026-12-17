@@ -5,13 +5,13 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { hasCredential, redact, text, titleLine } from "../lib/scrub.mjs";
 import { correlate } from "../queue-evidence.mjs";
-import { isSensitiveKey, scrub } from "../scrub-evidence.mjs";
+import { scrub } from "../scrub-evidence.mjs";
 import { bash, fakeGh, noBash, posix, tempDir, tempFile, writeFiles } from "./helpers.mjs";
 
 const JOB = "a1000000-0000-4000-8000-000000000001";
 
 describe("redaction", () => {
-  it("removes personal data from free text and keeps what the diagnosis needs", () => {
+  it("removes personal data from published text and keeps what explains the fault", () => {
     const s = `Record 7 of 7: jo.berg@example.com, card 4111 1111 1111 1111, +351 912 345 678, IBAN PT50000201231234567890154, job ${JOB}, timeout 30000 ms, 2026-12-10`;
     assert.equal(redact(s), `Record 7 of 7: [EMAIL], card [CARD], [PHONE], IBAN [IBAN], job ${JOB}, timeout 30000 ms, 2026-12-10`);
   });
@@ -31,12 +31,6 @@ describe("redaction", () => {
     for (const s of ["a && b", "see https://github.com/a/b/issues/12", "https://x.test/?tid=1&fid=2", "fix the selector in a/issues"]) assert.equal(text(s), s);
   });
 
-  it("removes a card number that is stored as a number, and keeps ids and timestamps", () => {
-    assert.equal(scrub('{"cartao": 4111111111111111, "amex": 378282246310005}'), '{"cartao":"[CARD]","amex":"[CARD]"}');
-    const kept = { Id: 4111111111111112, ms: 1786000000000, us: 1786000000000008, ticks: 639000000000000000, n: -4111111111111111, x: 4.5 };
-    assert.deepEqual(scrub(kept), kept);
-  });
-
   it("does not treat personal data as a credential, so a fix may touch a test address", () => {
     assert.equal(hasCredential("jo@example.com"), false);
     assert.equal(hasCredential(`sk-ant-${"x".repeat(20)}`), true);
@@ -48,15 +42,14 @@ describe("redaction", () => {
   });
 
   it("looks inside JSON that is packed into a text, as in the attributes of a trace span", () => {
-    const Attributes = JSON.stringify({ status: "Faulted", error: "failed for jo@example.com", output: { name: "Jo Berg" }, nested: JSON.stringify({ customerName: "Jo Berg", step: 3 }) });
+    const Attributes = JSON.stringify({ status: "Faulted", input: "Jo Berg", output: { name: "Jo Berg" }, hitlTaskInputs: [{ name: "Jo Berg" }], nested: JSON.stringify({ outputs: { name: "Jo Berg" }, step: 3 }) });
     const out = JSON.parse(scrub({ Attributes }).Attributes);
-    assert.deepEqual(out, { status: "Faulted", error: "failed for [EMAIL]", output: { name: "[REDACTED]" }, nested: '{"customerName":"[REDACTED]","step":3}' });
-    assert.equal(scrub("[Error] not JSON, jo@example.com"), "[Error] not JSON, [EMAIL]");
+    assert.deepEqual(out, { status: "Faulted", input: "[REDACTED]", output: { name: "[REDACTED]" }, hitlTaskInputs: [{ name: "[REDACTED]" }], nested: '{"outputs":{"name":"[REDACTED]"},"step":3}' });
   });
 
-  it("matches short sensitive words only as whole words", () => {
-    for (const k of ["ApplicantSSN", "customerName", "Pin", "vat_number", "AccessToken"]) assert.equal(isSensitiveKey(k), true, k);
-    for (const k of ["ProcessingExceptionType", "StartProcessing", "SyntaxError", "ReleaseName", "HostMachineName", "Info", "Reference", "Key"]) assert.equal(isSensitiveKey(k), false, k);
+  it("leaves logs, errors and every other field as they are", () => {
+    const kept = { Info: "failed for jo@example.com", Message: "[Error] not JSON, jo@example.com", customerName: "Jo", inputTokens: 12, outputSchema: { a: "string" }, Id: 4111111111111111 };
+    assert.deepEqual(scrub(kept), kept);
   });
 });
 
@@ -97,18 +90,19 @@ function gather(answers, env = {}) {
 }
 
 describe("gather-evidence.sh", { skip: noBash }, () => {
-  it("redacts every capture before it ends", () => {
-    const r = gather({ "jobs-get": { Data: { Key: JOB, InputArguments: '{"in_Mail":"jo@example.com"}', Info: "failed for jo@example.com" } }, "jobs-logs": { Data: [{ Level: "Error", Message: "row jo@example.com" }] } });
+  it("removes the argument values before it ends, and leaves the log and the error as they are", () => {
+    const r = gather({ "jobs-get": { Data: { Key: JOB, InputArguments: '{"in_Mail":"ann@example.com"}', Info: "failed for jo@example.com" } }, "jobs-logs": { Data: [{ Level: "Error", Message: "row jo@example.com" }] } });
     assert.equal(r.code, 0, r.out);
-    assert.doesNotMatch(r.all, /jo@example/);
-    assert.match(r.json("jobs-get.json").Data.Info, /failed for \[EMAIL\]/);
+    assert.doesNotMatch(r.all, /ann@example/);
+    assert.equal(r.json("jobs-get.json").Data.Info, "failed for jo@example.com");
+    assert.equal(r.json("jobs-logs.json").Data[0].Message, "row jo@example.com");
   });
 
   it("uses the flow's evidence when there is no UiPath login", () => {
     const r = gather({}, { UIPATH_ACCESS: "false" });
     assert.equal(r.code, 0, r.out);
     assert.deepEqual(r.files.sort(), ["caller-evidence.json", "context.json"]);
-    assert.equal(r.json("caller-evidence.json").log_tail, "Error: boom for [EMAIL]");
+    assert.equal(r.json("caller-evidence.json").log_tail, "Error: boom for jo@example.com");
   });
 
   it("uses the flow's evidence when the job cannot be read", () => {
@@ -117,10 +111,10 @@ describe("gather-evidence.sh", { skip: noBash }, () => {
     assert.match(r.out, /Could not read job/);
   });
 
-  it("computes the signature from the original text, before the redaction", () => {
+  it("computes the signature from the error text as it arrived", () => {
     const c = gather({}, { UIPATH_ACCESS: "false" }).json("context.json");
     assert.equal(c.signature, "abc123def456");
-    assert.match(c.info, /\[EMAIL\]/);
+    assert.equal(c.info, INFO);
   });
 
   it("stops without the error text", () => assert.notEqual(gather({}, { FAULT_INFO: "" }).code, 0));

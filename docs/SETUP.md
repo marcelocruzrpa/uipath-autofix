@@ -68,7 +68,7 @@ The flow starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>
 | `log_tail`, `triage_notes` | no | Last log lines, and what the triage found |
 | `pr_branch` | no | `fix/<name>`: the branch to wait for |
 
-- GitHub prints these inputs in the run log, so the flow removes personal data and known keys and tokens before it sends them. It does not recognise passwords: robots must not log them.
+- GitHub prints these inputs in the run log, as the robot wrote them. So robots must not log personal data, keys or passwords.
 - **The flow follows its own run.** It asks for the run's id when it starts the workflow (`return_run_details`), then waits until that run is completed.
 - **The result is the name of an artifact** of that run. The flow reads only the name:
 

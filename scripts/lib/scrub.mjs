@@ -48,7 +48,7 @@ const CREDENTIALS = [
 const GUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
 /**
- * Personal data that robots write into log messages ("Record 7 of 7: jo@example.com ...").
+ * Personal data that Claude may quote: it can read the arguments of a job in Orchestrator itself.
  * Each pattern is high-precision on purpose: over-redaction destroys the diagnosis. Phone
  * numbers without an international prefix are left alone, because they look like timeouts,
  * row counts and error codes.

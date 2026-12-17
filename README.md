@@ -49,7 +49,7 @@ In our test runs on small projects, all with Sonnet, an RPA fix took 5 to 10 min
 
 ## How it works
 
-1. **Triage.** Reads the job, its logs and its recent history with a read-only UiPath app, and removes personal data. It records the flow's decision and checks whether the fault is already tracked. If the job cannot be read, the error and logs the flow sent are enough to go on.
+1. **Triage.** Reads the job, its logs and its recent history with a read-only UiPath app, and leaves out the values of arguments. It records the flow's decision and checks whether the fault is already tracked. If the job cannot be read, the error and logs the flow sent are enough to go on.
 2. **Claude Code.** Runs in a job with no write access. It finds the root cause with the `uipath-troubleshoot` skill, then edits the project with the skill for its type. The edit phase has no shell.
 3. **Project check.** Runs UiPath's own check for each changed project. If that fails, Claude gets one attempt to repair the fix.
 4. **Publish.** The only job that can write. It checks every staged file before it opens the pull request.
@@ -67,8 +67,8 @@ The full steps and the per-project settings are in [docs/SETUP.md](docs/SETUP.md
 
 - Everything the flow sends is treated as untrusted input. Claude has an explicit tool allowlist.
 - UiPath access is read-only.
-- Personal data is removed from the captured evidence, and published text is scrubbed of personal data and known keys and tokens. This is pattern matching, so it can miss things. Passwords are not recognised: robots must not log them.
-- GitHub prints what the flow sends in the run log. The flow removes personal data and known keys and tokens first, with the same patterns.
+- **Robots must not log personal data, keys or passwords.** Error texts and logs go to Claude and GitHub as they are, also into the run log. If a robot logs such data, fix the automation: everyone who can read its logs in Orchestrator sees it too.
+- The values of job arguments, queue items and trace inputs and outputs are left out of the captured evidence. What Claude writes in pull requests and issues is filtered for personal data and known keys and tokens, but this is pattern matching, so it can miss things.
 - Fault data goes to Anthropic and GitHub. Artifacts are kept 14 days, so keep project repos private.
 
 Details: [docs/SECURITY.md](docs/SECURITY.md).

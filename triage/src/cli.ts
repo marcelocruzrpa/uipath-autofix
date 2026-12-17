@@ -50,7 +50,7 @@ function main() {
 
   const evidence = loadEvidence(values.evidence);
   const { context } = evidence;
-  // gather-evidence.sh asks for this before it redacts personal data, so that the signature
+  // gather-evidence.sh asks for this before it removes argument values, so that the signature
   // always comes from the original error text.
   if (values["print-signature"]) {
     process.stdout.write(faultSignature(context.process_key, faultInfo(evidence)));
