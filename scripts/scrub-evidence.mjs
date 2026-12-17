@@ -15,8 +15,8 @@ import { join } from "node:path";
 
 const REDACTED = "[REDACTED]";
 
-/** InputArguments, outputs, hitlTaskInputs, ... and the data of a queue item. */
-const isPayload = (key) => /(input|output|argument)s?$|^(specificcontent|analytics)$/i.test(key);
+/** InputArguments, outputs, hitlTaskInputs, input.value, ... and the data of a queue item: SpecificContent, OutputData, ... */
+const isPayload = (key) => /(input|output|argument)s?([._]?(data|value))?$|^specific(content|data)$|^analytics(data)?$/i.test(key);
 
 /** Keep the structure and the key names, drop the values. Null and booleans say nothing about a person. */
 function blank(node) {

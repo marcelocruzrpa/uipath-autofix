@@ -41,6 +41,11 @@ describe("redaction", () => {
     assert.deepEqual(out.Data, { Key: JOB, State: "Faulted", InputArguments: '{"in_Name":"[REDACTED]","in_Dry":true}', SpecificContent: { Email: "[REDACTED]", N: "[REDACTED]" }, OutputArguments: "[REDACTED]" });
   });
 
+  it("knows every name under which Orchestrator and a trace return arguments and queue data", () => {
+    for (const k of ["InputArguments", "OutputArguments", "SpecificContent", "SpecificData", "Output", "OutputData", "Analytics", "AnalyticsData", "inputs", "hitlTaskOutputs", "input.value"]) assert.deepEqual(scrub({ [k]: '{"Name":"Jo"}' }), { [k]: '{"Name":"[REDACTED]"}' }, k);
+    for (const k of ["OutputFile", "InputArgumentsSchema", "SpecificPriorityValue", "ProcessingExceptionType", "Reference"]) assert.deepEqual(scrub({ [k]: "x" }), { [k]: "x" }, k);
+  });
+
   it("looks inside JSON that is packed into a text, as in the attributes of a trace span", () => {
     const Attributes = JSON.stringify({ status: "Faulted", input: "Jo Berg", output: { name: "Jo Berg" }, hitlTaskInputs: [{ name: "Jo Berg" }], nested: JSON.stringify({ outputs: { name: "Jo Berg" }, step: 3 }) });
     const out = JSON.parse(scrub({ Attributes }).Attributes);
