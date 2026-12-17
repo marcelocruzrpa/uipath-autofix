@@ -76,12 +76,19 @@ mark_fix_attempted() {
   fi
 }
 
-# created_anyway <branch>: the URL of its open pull request, or an error when there is none.
-# gh pr create first opens the pull request and then adds the labels. GitHub can fail in between,
-# and then it is open without labels, so find-thread.sh would not see it.
+# own_pr <branch> [commit]: the URL of the open pull request from this branch of this repository,
+# with this commit at its head. --head compares only the name, which a fork can use as well.
+own_pr() {
+  gh pr list --head "$1" --state open --json url,isCrossRepository,headRefOid \
+    --jq "[.[] | select((.isCrossRepository | not) and (\"${2:-}\" == \"\" or .headRefOid == \"${2:-}\"))][0].url // empty"
+}
+
+# created_anyway <branch>: the URL of the pull request for the commit that was just pushed, or an
+# error when there is none. gh pr create first opens the pull request and then adds the labels. GitHub
+# can fail in between, and then it is open without labels, so find-thread.sh would not see it.
 created_anyway() {
   local url try
-  url="$(gh pr list --head "$1" --state open --json url --jq '.[0].url // empty')" || return 1
+  url="$(own_pr "$1" "$(git rev-parse HEAD)")" || return 1
   [[ -n "$url" ]] || return 1
   for try in 1 2 3; do
     if gh api "repos/{owner}/{repo}/issues/${url##*/}/labels" -f "labels[]=uipath-autofix" ${TIER:+-f "labels[]=model:${TIER}"} >/dev/null; then echo "$url"; return; fi
@@ -108,7 +115,7 @@ if [[ -n "${PR_BRANCH:-}" ]]; then
     echo "::error::pr_branch must look like fix/<name> or autofix/<name>"; exit 1
   fi
   if [[ -z "$existing_pr" ]]; then
-    existing_pr="$(gh pr list --head "$PR_BRANCH" --state open --json number --jq '.[0].number // empty')"
+    existing_pr="$(own_pr "$PR_BRANCH")"; existing_pr="${existing_pr##*/}"
   fi
 fi
 

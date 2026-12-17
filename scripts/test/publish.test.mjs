@@ -168,6 +168,18 @@ describe("publish.sh", { skip }, () => {
     assert.match(unlabelled.out, /::warning::pull request \S+\/pull\/7 has no label/);
   });
 
+  it("never takes a pull request from a fork for its own, whatever its branch is called", () => {
+    const PR_BRANCH = "fix/job";
+    const before = publish({ autofix: fixRun, env: { ...fixEnv, PR_BRANCH, FAKE_GH_BRANCH_PR: "66", FAKE_GH_FORK_PR: "1" } });
+    assert.equal(before.result, "pr-7", "an older one does not stop the fix");
+    const after = publish({ autofix: fixRun, env: { ...fixEnv, PR_BRANCH, FAKE_GH_FORK_PR: "1" }, prCreateFails: "labels" });
+    assert.equal(after.result, "issue-8");
+    assert.equal(after.call("api|repos/{owner}/{repo}/issues/7/labels|"), undefined);
+    // After a failed gh pr create, the pull request must also hold the commit that was just pushed.
+    const commit = git(after.remote, ["rev-parse", PR_BRANCH]).trim();
+    assert.ok(after.calls.filter((c) => c.startsWith("pr|list|")).at(-1).includes(`.headRefOid == "${commit}"`));
+  });
+
   it("only comments when an open pull request already tracks the fault", () => {
     const r = publish({ autofix: fixRun, env: fixEnv, open: "5\tpr\tfalse" });
     assert.equal(r.code, 0, r.out);
