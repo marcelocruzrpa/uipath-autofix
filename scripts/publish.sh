@@ -76,6 +76,21 @@ mark_fix_attempted() {
   fi
 }
 
+# created_anyway <branch>: the URL of its open pull request, or an error when there is none.
+# gh pr create first opens the pull request and then adds the labels. GitHub can fail in between,
+# and then it is open without labels, so find-thread.sh would not see it.
+created_anyway() {
+  local url try
+  url="$(gh pr list --head "$1" --state open --json url --jq '.[0].url // empty')" || return 1
+  [[ -n "$url" ]] || return 1
+  for try in 1 2 3; do
+    if gh api "repos/{owner}/{repo}/issues/${url##*/}/labels" -f "labels[]=uipath-autofix" ${TIER:+-f "labels[]=model:${TIER}"} >/dev/null; then echo "$url"; return; fi
+    sleep "$((try * ${RETRY_PAUSE:-5}))"
+  done
+  echo "::warning::pull request $url has no label uipath-autofix: add it, or the next fault gets a second fix" >&2
+  echo "$url"
+}
+
 # The claude job hosts the model, so its verdict (VALIDATION) is not what decides here.
 # This is the only job that can write: it stages the patch it downloaded and judges what
 # git actually staged (stage-patch.sh), and leaves it in the index when that passes.
@@ -134,7 +149,7 @@ if [[ "${ACTION:-}" == "fix" && "${HAS_PATCH:-false}" == "true" && -s "$AF/fix.p
     if [[ "${DRAFT_PR:-false}" == "true" ]]; then draft=(--draft); fi
     if url="$(GH_TOKEN="${PR_TOKEN:-$GH_TOKEN}" gh pr create --base "${BASE_BRANCH:-main}" --head "$branch" \
       --title "fix(${PROCESS_KEY}): ${cause:-autofix for faulted job}" \
-      --body-file "$AF/body.md" "${draft[@]}" "${labels[@]}")"; then
+      --body-file "$AF/body.md" "${draft[@]}" "${labels[@]}")" || url="$(created_anyway "$branch")"; then
       summary "🛠️ Opened PR: $url"
       mark_fix_attempted "$existing_issue"
       report pr "$url"

@@ -47,7 +47,8 @@ function publish({ autofix = {}, env = {}, open = "", merged = "", prCreateFails
       FAKE_GH_LOG: posix(gh.log),
       FAKE_GH_OPEN: open,
       FAKE_GH_MERGED: merged,
-      FAKE_GH_PR_CREATE_FAILS: prCreateFails ? "1" : "",
+      FAKE_GH_PR_CREATE_FAILS: prCreateFails === true ? "1" : prCreateFails || "",
+      RETRY_PAUSE: "0",
       ...env,
     },
   });
@@ -147,6 +148,24 @@ describe("publish.sh", { skip }, () => {
     assert.match(r.body, /A fix is ready, but the pull request could not be opened/);
     assert.ok(r.body.includes(`https://github.com/acme/invoice-bot/compare/main...${BRANCH}?expand=1`));
     assert.match(r.out, /Opened issue/);
+  });
+
+  // Seen live on 2026-12-17: pull request 43 without labels, and issue 44 that said there was none.
+  it("keeps a pull request that GitHub opened before it failed, and adds the labels", () => {
+    for (const env of [{}, { PR_BRANCH: "fix/a1000000-0000-4000-8000-000000000001" }]) {
+      const r = publish({ autofix: fixRun, env: { ...fixEnv, ...env }, prCreateFails: "labels", open: "9\tissue\tfalse" });
+      assert.equal(r.code, 0, r.out);
+      assert.equal(r.result, "pr-7");
+      assert.match(r.call("pr|list|"), env.PR_BRANCH ? /--head\|fix\/a1000000/ : /--head\|autofix\/invoicebot/);
+      assert.equal(r.call("api|repos/{owner}/{repo}/issues/7/labels|"), "api|repos/{owner}/{repo}/issues/7/labels|-f|labels[]=uipath-autofix|-f|labels[]=model:sonnet|");
+      assert.equal(r.call("issue|create|"), undefined);
+      assert.equal(r.call("issue|comment|"), undefined);
+      assert.match(r.call("issue|edit|"), /^issue\|edit\|9\|--add-label\|uipath-autofix:fix-attempted\|/);
+    }
+    const unlabelled = publish({ autofix: fixRun, env: { ...fixEnv, TIER: "", FAKE_GH_LABELS_FAIL: "1" }, prCreateFails: "labels" });
+    assert.equal(unlabelled.result, "pr-7", "the fix is not lost when the labels can't be added");
+    assert.equal(unlabelled.calls.filter((c) => c === "api|repos/{owner}/{repo}/issues/7/labels|-f|labels[]=uipath-autofix|").length, 3);
+    assert.match(unlabelled.out, /::warning::pull request \S+\/pull\/7 has no label/);
   });
 
   it("only comments when an open pull request already tracks the fault", () => {
