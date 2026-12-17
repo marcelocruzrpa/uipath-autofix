@@ -67,7 +67,7 @@ The flow starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>
 | `log_tail`, `triage_notes` | no | Last log lines, and what the triage found |
 | `pr_branch` | no | `fix/<name>`: the branch to wait for |
 
-- GitHub prints these inputs in the run log, so the flow removes personal data and credentials before it sends them.
+- GitHub prints these inputs in the run log, so the flow removes personal data and known keys and tokens before it sends them. It does not recognise passwords: robots must not log them.
 - **The flow follows its own run.** It asks for the run's id when it starts the workflow (`return_run_details`), then waits until that run is completed.
 - **The result is the name of an artifact** of that run. The flow reads only the name:
 
@@ -84,7 +84,7 @@ The flow starts the caller with `workflow_dispatch` (`POST /repos/<owner>/<repo>
 
 ## 5. Test
 
-1. **End to end:** make a job of a mapped process fault, then watch the flow, the Actions run, the PR and the approval task. The flow's `debug` entry point replays a saved fault payload (`faultPayload`).
+1. **End to end:** make a job of a mapped process fault, then watch the flow, the Actions run, the PR and the approval task.
 2. **Replaying a fault:** close its open PR and issue first, or the run only adds a comment there.
 3. **First Claude runs:**
    - Check the `permission denied` notices in the *Diagnose* step log, and that the log shows the `uipath-troubleshoot` skill being loaded. Claude runs with `--setting-sources user`, so it reads the runner's user settings (where the skills plugin is enabled) and ignores any `.claude/settings` committed in the project repo.

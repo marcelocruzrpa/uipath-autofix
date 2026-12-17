@@ -67,8 +67,8 @@ The full steps and the per-project settings are in [docs/SETUP.md](docs/SETUP.md
 
 - Everything the flow sends is treated as untrusted input. Claude has an explicit tool allowlist.
 - UiPath access is read-only.
-- Personal data is removed from the captured evidence, and published text is scrubbed of credentials and personal data. This is pattern matching, so it can miss things.
-- GitHub prints what the flow sends in the run log. The flow removes credentials and personal data first, with the same patterns.
+- Personal data is removed from the captured evidence, and published text is scrubbed of personal data and known keys and tokens. This is pattern matching, so it can miss things. Passwords are not recognised: robots must not log them.
+- GitHub prints what the flow sends in the run log. The flow removes personal data and known keys and tokens first, with the same patterns.
 - Fault data goes to Anthropic and GitHub. Artifacts are kept 14 days, so keep project repos private.
 
 Details: [docs/SECURITY.md](docs/SECURITY.md).
