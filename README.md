@@ -2,12 +2,12 @@
 
 A faulted UiPath job becomes a pull request with a fix that passes UiPath's own checks.
 
-This is the one fix Action for all UiPath project repos. Each project repo holds only a short caller workflow; the logic lives here. The **FaultTriage** Maestro flow starts it, and nothing else does.
+One GitHub Action serves all your UiPath project repos. Each project repo holds only a short caller workflow; the logic lives here. The [FaultTriage flow](https://github.com/marcelocruzrpa/uipath-fault-triage) starts it, and nothing else does.
 
 ```mermaid
 flowchart TD
-    O[Orchestrator job faults] --> F[FaultTriage flow decides]
-    F -->|platform or credentials| T[Task for the owner]
+    O[Orchestrator job faults] --> F[The FaultTriage flow decides]
+    F -->|system down or sign-in| T[Task for the platform or credentials owner]
     F -->|code fix| A
     subgraph A ["This Action, in the project repo"]
         direction LR
@@ -18,17 +18,23 @@ flowchart TD
     A -->|already tracked| C[Comment]
 ```
 
+## Status
+
+Release **v2.0.1**. Project repos call it at the tag `v2`, which moves to each new 2.x release. v2.0.1 has not yet run on GitHub with a real fault.
+
+Measured fix runs on small test projects took 6 to 9 minutes and cost $0.64 to $0.67, at `medium` effort. v2.0.1 runs at `high` effort, which is not measured yet. The caps are in [Costs and limits](docs/SETUP.md#costs-and-limits).
+
 ## What you get
 
-| Result | On GitHub | In the flow |
-|---|---|---|
-| The fix passes the check | A pull request with the root cause, the change, the check result and the cost | Asks the owner for approval, then merges |
-| The fix does not pass, or the cause is not in the code | An issue with the diagnosis and the reason | Gives the code reviewer a task with the link |
-| The fault already has an open PR or issue | A comment there. Claude does not run | Ends if someone has an open task for it. If not, gives the code reviewer a task |
-| The fault is back after its fix was merged | A comment on the merged PR. Claude does not run | Gives the code reviewer a task |
-| The run fails, is stopped, or reaches the daily limit | Nothing, only the run itself | Gives the code reviewer a task |
+| Result | On GitHub | Artifact | In the flow |
+|---|---|---|---|
+| The fix passes the check, or there is nothing to check | A pull request with the root cause, the change, the check result and the cost | `result-pr-<n>` | Asks the code reviewer for approval, then merges |
+| The fix does not pass, the cause is not in the code, Claude could not finish, or the pull request could not be opened | An issue with the diagnosis and the reason | `result-issue-<n>` | Gives the code reviewer a task with the link |
+| The fault already has an open pull request or issue | A comment there, without a new Claude run | `result-comment-<n>` | Ends if someone has an open task for it. If not, gives the code reviewer a task |
+| The fault is back after its fix was merged | A comment on the merged pull request, without a new Claude run | `result-merged-<n>` | Gives the code reviewer a task |
+| The run fails, is stopped, is switched off or reaches the daily limit | Nothing, only the run itself | none | Gives the code reviewer a task |
 
-In our test runs on small projects, all with Sonnet, an RPA fix took 5 to 10 minutes and about $0.30, mostly for the Windows build. The other types took about 2 minutes and $0.20.
+The flow reads only the artifact's name. `<n>` is the number of the pull request or issue.
 
 ## What it can fix
 
@@ -40,40 +46,48 @@ In our test runs on small projects, all with Sonnet, an RPA fix took 5 to 10 min
 | Maestro BPMN process | Conditions, expressions and inputs of existing elements | `uip maestro bpmn validate` |
 | Maestro case | Conditions, expressions and inputs of existing stages and tasks | `uip maestro case validate` |
 | API workflow | Scripts, expressions and inputs of existing activities | `uip api-workflow validate`, and the scripts are parsed |
-| Coded agent or function in Python | `.py` files, without new packages | Syntax and undefined names, with `ruff` |
+| Coded agent or function in Python | `.py` files. Claude is told not to add packages | Syntax and undefined names, with `ruff` |
 
-- **An RPA build proves that the project compiles. Validation is weaker:** it checks structure and syntax, not whether a prompt or a rule is right. Nothing runs the process in CI, so the person who approves has to judge the behaviour.
+- **An RPA build proves that the project compiles. Validation is weaker:** it checks structure and syntax, not whether a prompt or a rule is right. Nothing runs the process in CI, so the code reviewer has to judge the behaviour.
+- Files outside the UiPath project folders get no project check. When a fix changes only such files, its pull request says "Not checked".
 - A Maestro project or an API workflow that needs a new step or a new connection gets an issue that describes the change.
 - A project may already have validation errors. Only errors that the fix adds count, and the pull request lists the old ones.
 - Coded apps and JavaScript functions get a diagnosis in an issue. Building them would run package scripts.
 
 ## How it works
 
-1. **Triage.** Reads the job, its logs and its recent history with a read-only UiPath app, and leaves out the values of arguments. It records the flow's decision and checks whether the fault is already tracked. If the job cannot be read, the error and logs the flow sent are enough to go on.
+1. **Triage.** Reads the job, its logs and its recent history with a read-only External Application, and leaves out the values of arguments. It takes over the flow's decision, but a fix becomes a diagnosis when the repo holds no UiPath project, or not the workflow that the error names. If the job cannot be read, the error and logs the flow sent are enough to go on.
 2. **Claude Code.** Runs in a job with no write access. It finds the root cause with the `uipath-troubleshoot` skill, then edits the project with the skill for its type. The edit phase has no shell.
 3. **Project check.** Runs UiPath's own check for each changed project. If that fails, Claude gets one attempt to repair the fix.
 4. **Publish.** The only job that can write. It checks every staged file before it opens the pull request.
 
+### Already tracked faults
+
+A fault that is already tracked only gets a comment, with no new Claude run. Tracked means an open pull request, an open issue, or a fix merged within `merged_within_days` (7 by default). The fault keeps coming back until the fixed package is deployed, and a new diagnosis of fixed source would be paid for nothing.
+
+- Two faults are the same when the process and the normalized error match. The normalized error is the exception, the next line of its message and the place: the activities of a workflow, or in code the innermost function of the project. It leaves out ids, dates and numbers, but keeps HTTP status codes: 401 and 503 are different faults.
+- One exception: when the open thread is an issue that only holds a diagnosis, the fix is attempted once. The issue then gets the `uipath-autofix:fix-attempted` label and is not retried. A run that was stopped, or that Claude refused (a rejected key, no credit), is no attempt. One that reached its time limit is.
+- To get a fresh diagnosis, close the open thread first. A merged fix counts until `merged_within_days` is over.
+
 ## Add a project
 
 1. Copy [`templates/project-caller.yml`](templates/project-caller.yml) to `.github/workflows/uipath-autofix.yml` on the default branch of the project repo, and on the branch to fix if that is another one.
-2. Add the `ANTHROPIC_API_KEY` secret. Add `UIPATH_CLIENT_ID`, `UIPATH_CLIENT_SECRET` and the variable `UIPATH_TENANT` so it can read the job.
-3. Allow GitHub Actions to create pull requests, in the repo's Actions settings.
-4. Tell the flow about the process: one row per application in the Data Fabric table `FaultTriageConfig`, with the owners and the repo.
+2. Add the `ANTHROPIC_API_KEY` secret. To read the job, add `UIPATH_CLIENT_ID`, `UIPATH_CLIENT_SECRET` and the variable `UIPATH_TENANT`, from a [read-only External Application](docs/SETUP.md#uipath-external-application-read-only) that you set up once.
+3. Enable *Allow GitHub Actions to create and approve pull requests* in the repo's Actions settings.
+4. Add the process to the flow's table `FaultTriageConfig`: [columns](https://github.com/marcelocruzrpa/uipath-fault-triage#what-it-needs).
 
-The full steps and the per-project settings are in [docs/SETUP.md](docs/SETUP.md). Those settings include an off switch, protected folders, a daily limit and draft pull requests.
+Full steps and the settings of each project: [docs/SETUP.md](docs/SETUP.md).
 
 ## Security and data
 
-- Everything the flow sends is treated as untrusted input. Claude has an explicit tool allowlist.
-- UiPath access is read-only.
 - **Robots must not log personal data, keys or passwords.** Error texts and logs go to Claude and GitHub as they are, also into the run log. If a robot logs such data, fix the automation: everyone who can read its logs in Orchestrator sees it too.
-- The values of job arguments, queue items and trace inputs and outputs are left out of the captured evidence. What Claude writes in pull requests and issues is filtered for personal data and known keys and tokens, but this is pattern matching, so it can miss things.
-- Fault data goes to Anthropic and GitHub. Artifacts are kept 14 days, so keep project repos private.
+- What the flow sends is untrusted input. Claude has an explicit tool allowlist, and UiPath access is read-only.
+- The values of arguments are left out of the evidence. What Claude writes is filtered for personal data and known keys and tokens, but this is pattern matching, so it can miss things.
+- Keep project repos private: their run logs, artifacts and issues hold fault data.
 
 Details: [docs/SECURITY.md](docs/SECURITY.md).
 
-## Repository
+## Change it
 
 | Path | What |
 |---|---|

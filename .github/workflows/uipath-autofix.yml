@@ -28,7 +28,7 @@ on:
       info: { type: string, required: true, description: "Error text of the faulted job (Job.Info)" }
       log_tail: { type: string, default: "", description: "Last robot log lines" }
       triage_notes: { type: string, default: "", description: "What the flow's triage found, one finding per line" }
-      pr_branch: { type: string, default: "", description: "Branch the flow waits for: fix/<name> or autofix/<name>" }
+      pr_branch: { type: string, default: "", description: "Branch of the pull request: fix/<name> or autofix/<name>" }
       # Per-project settings
       enabled: { type: boolean, default: true, description: "Kill switch" }
       max_per_day: { type: number, default: 20, description: "New PRs and issues in 24 hours before runs stop; 0 = no limit" }
