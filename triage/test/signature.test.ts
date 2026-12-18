@@ -59,6 +59,72 @@ describe("fault signature", () => {
     same("HTTP request 401 timed out", "HTTP request 402 timed out");
   });
 
+  const differs = (a: string, b: string) => expect(faultSignature("P", a)).not.toBe(faultSignature("P", b));
+  const same = (a: string, b: string) => expect(faultSignature("P", a)).toBe(faultSignature("P", b));
+
+  it("tells two faults with the same message in coded workflows apart by the project's own code", () => {
+    const info = (file: string, line: number) =>
+      [
+        "Object reference not set to an instance of an object.",
+        "",
+        "System.NullReferenceException: Object reference not set to an instance of an object.",
+        "   at System.Linq.Enumerable.First[TSource](IEnumerable`1 source)",
+        `   at Shop.${file}.Execute() in C:\\p\\1.0.${line}\\${file}.cs:line ${line}`,
+        "   at UiPath.CodedWorkflows.Run()",
+      ].join("\r\n");
+    differs(info("Login", 40), info("Report", 12));
+    same(info("Login", 40), info("Login", 57));
+    same(webhookInfo(info("Login", 40)), info("Login", 40));
+  });
+
+  // The layout of real coded workflows, 2026-12: the robot runs them inside generated activities.
+  it("looks at the code of a real coded workflow, which has activity lines too", () => {
+    const error = "Object reference not set to an instance of an object.";
+    const info = (file: string, fn: string, line = 12) =>
+      `${error}\r\n\r\nin ${file}.cs\r\n    at ${file}ActivityChild "${file}"\r\n    at MainActivity "Main"\r\n\r\nSystem.NullReferenceException: ${error}\r\n   at CallSite.Target(Closure , CallSite , Object )\r\n   at Shop.${fn}(String path) in C:\\w\\${file}.cs:line ${line}\r\n   at Shop.${file}ActivityChild.b__5() in C:\\w\\${file}Activity.cs:line 57`;
+    differs(info("Main", "LoadConfig.Execute"), info("Main", "LoadData.Execute"));
+    same(info("Main", "LoadConfig.Execute"), info("Main", "LoadConfig.Execute", 99));
+    differs(info("Facturação", "A.Execute"), info("Facturação", "B.Execute"));
+    same(webhookInfo(info("Main", "A.Execute")), info("Main", "A.Execute"));
+  });
+
+  it("does not take a library call in JavaScript for the place", () => {
+    const info = (fn: string) => `TypeError: x is undefined\n    at JSON.parse (<anonymous>)\n    at get (/app/node_modules/a/b.js:1:1)\n    at ${fn} (/app/o.js:10:5)`;
+    differs(info("load"), info("save"));
+  });
+
+  it("ignores a long id in the second line, but not a short code", () => {
+    const info = (second: string) => `x\n\nSystem.Exception: x\n${second}\n   at Shop.Main.Execute()`;
+    same(info("Trace ID: 0HN8ABCDEF"), info("Trace ID: 0HN9ABCDXY"));
+    same(info("job 3f1c2a9e-1111-4a2b-8333-444455556666"), info("job 9a9a9a9a-1111-4c3d-8333-444455556667"));
+    differs(info("Total is missing"), info("Date is missing"));
+    differs(info("Field Address1Line"), info("Field CustomerVat2"));
+  });
+
+  it("keeps the activity when the message is long", () => {
+    const info = (activity: string) => `x\n    at Throw "${activity}"\n\nSystem.Exception: ${"a".repeat(250)}\n${"b".repeat(300)}\n   at N.M()`;
+    differs(info("Post the invoice"), info("Cancel the order"));
+  });
+
+  it("does the same for Python, where the innermost call comes last", () => {
+    const info = (file: string, line: number, fn = "load") =>
+      `Traceback (most recent call last):\n  File "/app/main.py", line 10, in main\n    run()\n  File "/app/v${line}/${file}", line ${line}, in ${fn}\n    return data["id"]\n  File "/usr/lib/python3.12/json/decoder.py", line 9, in decode\nKeyError: 'id'`;
+    differs(info("orders.py", 22), info("suppliers.py", 22));
+    differs(info("orders.py", 22), info("orders.py", 22, "save"));
+    same(info("orders.py", 22), info("orders.py", 31));
+  });
+
+  it("counts the second line of a message, unless it is data", () => {
+    const info = (message: string, activity = "Throw") => `${message}\r\n\r\nin Main.xaml\r\n    at Throw "${activity}"\r\n\r\nSystem.Exception: ${message}\r\n   at Namespace_m4jghhguw7.Main_Expressions.__Expr1Get()`;
+    differs(info("Validation failed:\r\nTotal is missing"), info("Validation failed:\r\nDate is missing"));
+    same(info('HTTP 500\r\n{"trace":"a8fZ"}'), info('HTTP 500\r\n{"trace":"k2Lq"}'));
+    differs(info("x", 'Say "hi" to A'), info("x", 'Say "hi" to B'));
+  });
+
+  it("keeps a message without an exception whole, with or without a stack", () => {
+    differs("Login failed\r\n   at Shop.Login.Execute()", "Mail failed\r\n   at Shop.Login.Execute()");
+  });
+
   it("keeps a different failing activity a different fault", () => {
     const other = JOBS_GET_INFO.replace('at Assign "Normalize Customer Note"', 'at Assign "Parse Amount"');
     expect(faultSignature("AutofixDemo", other)).not.toBe(faultSignature("AutofixDemo", JOBS_GET_INFO));

@@ -47,7 +47,8 @@ function publish({ autofix = {}, env = {}, open = "", merged = "", prCreateFails
       FAKE_GH_LOG: posix(gh.log),
       FAKE_GH_OPEN: open,
       FAKE_GH_MERGED: merged,
-      FAKE_GH_PR_CREATE_FAILS: prCreateFails ? "1" : "",
+      FAKE_GH_PR_CREATE_FAILS: prCreateFails === true ? "1" : prCreateFails || "",
+      RETRY_PAUSE: "0",
       ...env,
     },
   });
@@ -149,6 +150,36 @@ describe("publish.sh", { skip }, () => {
     assert.match(r.out, /Opened issue/);
   });
 
+  // Seen live on 2026-12-17: pull request 43 without labels, and issue 44 that said there was none.
+  it("keeps a pull request that GitHub opened before it failed, and adds the labels", () => {
+    for (const env of [{}, { PR_BRANCH: "fix/a1000000-0000-4000-8000-000000000001" }]) {
+      const r = publish({ autofix: fixRun, env: { ...fixEnv, ...env }, prCreateFails: "labels", open: "9\tissue\tfalse" });
+      assert.equal(r.code, 0, r.out);
+      assert.equal(r.result, "pr-7");
+      assert.match(r.call("pr|list|"), env.PR_BRANCH ? /--head\|fix\/a1000000/ : /--head\|autofix\/invoicebot/);
+      assert.equal(r.call("api|repos/{owner}/{repo}/issues/7/labels|"), "api|repos/{owner}/{repo}/issues/7/labels|-f|labels[]=uipath-autofix|-f|labels[]=model:sonnet|");
+      assert.equal(r.call("issue|create|"), undefined);
+      assert.equal(r.call("issue|comment|"), undefined);
+      assert.match(r.call("issue|edit|"), /^issue\|edit\|9\|--add-label\|uipath-autofix:fix-attempted\|/);
+    }
+    const unlabelled = publish({ autofix: fixRun, env: { ...fixEnv, TIER: "", FAKE_GH_LABELS_FAIL: "1" }, prCreateFails: "labels" });
+    assert.equal(unlabelled.result, "pr-7", "the fix is not lost when the labels can't be added");
+    assert.equal(unlabelled.calls.filter((c) => c === "api|repos/{owner}/{repo}/issues/7/labels|-f|labels[]=uipath-autofix|").length, 3);
+    assert.match(unlabelled.out, /::warning::pull request \S+\/pull\/7 has no label/);
+  });
+
+  it("never takes a pull request from a fork for its own, whatever its branch is called", () => {
+    const PR_BRANCH = "fix/job";
+    const before = publish({ autofix: fixRun, env: { ...fixEnv, PR_BRANCH, FAKE_GH_BRANCH_PR: "66", FAKE_GH_FORK_PR: "1" } });
+    assert.equal(before.result, "pr-7", "an older one does not stop the fix");
+    const after = publish({ autofix: fixRun, env: { ...fixEnv, PR_BRANCH, FAKE_GH_FORK_PR: "1" }, prCreateFails: "labels" });
+    assert.equal(after.result, "issue-8");
+    assert.equal(after.call("api|repos/{owner}/{repo}/issues/7/labels|"), undefined);
+    // After a failed gh pr create, the pull request must also hold the commit that was just pushed.
+    const commit = git(after.remote, ["rev-parse", PR_BRANCH]).trim();
+    assert.ok(after.calls.filter((c) => c.startsWith("pr|list|")).at(-1).includes(`.headRefOid == "${commit}"`));
+  });
+
   it("only comments when an open pull request already tracks the fault", () => {
     const r = publish({ autofix: fixRun, env: fixEnv, open: "5\tpr\tfalse" });
     assert.equal(r.code, 0, r.out);
@@ -173,6 +204,48 @@ describe("publish.sh", { skip }, () => {
     assert.match(r.comment, /after this fix was merged/);
     assert.match(r.comment, /Decision: fix · sonnet/);
     assert.equal(r.call("issue|create|"), undefined);
+  });
+
+  it("does not count a run that Claude never started as a fix attempt, so the next fault tries again", () => {
+    const refused = { "diagnose-run.json": { is_error: true, result: "invalid x-api-key", num_turns: 1, total_cost_usd: 0 } };
+    const fresh = publish({ autofix: refused, env: { ACTION: "fix" } });
+    assert.equal(fresh.code, 0, fresh.out);
+    assert.doesNotMatch(fresh.call("issue|create|"), /fix-attempted/);
+    assert.match(fresh.body, /Claude could not run/);
+    assert.equal(publish({ autofix: refused, env: { ACTION: "fix" }, open: "9\tissue\tfalse" }).call("issue|edit|"), undefined);
+    assert.doesNotMatch(publish({ autofix: { "diagnose-run.json": "" }, env: { ACTION: "fix" } }).call("issue|create|"), /fix-attempted/);
+  });
+
+  it("counts a run that reached its time limit, because the next one would cost the same again", () => {
+    for (const autofix of [{ "diagnose-run.json": "" }, {}]) {
+      const r = publish({ autofix, env: { ACTION: "fix", CLAUDE_RESULT: "cancelled" } });
+      assert.equal(r.result, "issue-8");
+      assert.match(r.call("issue|create|"), /fix-attempted/);
+      assert.match(r.body, /time limit/);
+    }
+  });
+
+  it("gives the reason of this run in the comment on an older issue, and only there", () => {
+    const failed = { ...fixRun, "fix.json": { summary: "s", caveats: [] }, "studio.txt": "Main.xaml: BC30456" };
+    const onIssue = publish({ autofix: failed, env: { ...fixEnv, STUDIO: "failed" }, open: "9\tissue\tfalse" });
+    assert.match(onIssue.comment, /Why there is no PR[^]*does not pass UiPath's check[^]*BC30456[^]*fix\.patch/);
+    const refused = { "diagnose-run.json": { is_error: true, result: "Credit balance is too low", total_cost_usd: 0 } };
+    assert.match(publish({ autofix: refused, env: { ACTION: "fix" }, open: "9\tissue\tfalse" }).comment, /Claude could not run: `Credit balance is too low`/);
+    const comment = (autofix, env = {}) => publish({ autofix, env: { ACTION: "fix", ...env }, open: "9\tissue\tfalse" }).comment;
+    for (const c of [comment({}, { CLAUDE_RESULT: "cancelled" }), comment({ "diagnose-run.json": { subtype: "error_max_turns", total_cost_usd: 2 } })]) assert.match(c, /turn, budget or time limit/);
+    const diagnosed = { "diagnose.json": DIAGNOSIS, "diagnose-run.json": { total_cost_usd: 0.2 } };
+    assert.match(comment(diagnosed, { CLAUDE_RESULT: "cancelled" }), /Claude did not finish the fix/);
+    assert.match(comment({ ...diagnosed, "fix-run.json": { subtype: "error_max_turns" } }), /Claude did not finish the fix/);
+    assert.doesNotMatch(comment(diagnosed), /did not finish/);
+    const onPr = publish({ autofix: failed, env: { ...fixEnv, STUDIO: "failed" }, open: "5\tpr\tfalse" });
+    assert.doesNotMatch(onPr.comment, /Why there is no PR/);
+    const again = publish({ autofix: { "decision.json": { decision: { reason: "fix" } } }, env: { ACTION: "fix" }, open: "9\tissue\ttrue" });
+    assert.match(again.comment, /Run: \S+\n$/);
+  });
+
+  it("counts an attempt that cost something but ended without a diagnosis", () => {
+    const r = publish({ autofix: { "diagnose-run.json": { subtype: "error_max_turns", num_turns: 40, total_cost_usd: 2.9 } }, env: { ACTION: "fix" } });
+    assert.match(r.call("issue|create|"), /fix-attempted/);
   });
 
   it("opens a new thread after a merged fix when Claude did run", () => {
@@ -227,6 +300,9 @@ describe("publish.sh reports how the run ended", { skip }, () => {
   it("comment: the same fault again, on an open pull request", () => reports("comment-5", { autofix: skipped, env: { ACTION: "fix" }, open: "5\tpr\tfalse" }));
   it("comment: the same fault again, on an open issue", () => reports("comment-9", { autofix: skipped, env: { ACTION: "fix" }, open: "9\tissue\ttrue" }));
   it("merged: the fault is back after its fix was merged", () => reports("merged-3", { autofix: skipped, env: { ACTION: "fix" }, merged: "3" }));
+
+  it("merged: also when an older issue is still open", () => reports("merged-3", { autofix: skipped, env: { ACTION: "fix" }, open: "9\tissue\ttrue", merged: "3" }));
+  it("issue: Claude could not run, each time", () => reports("issue-9", { autofix: { "diagnose-run.json": { is_error: true, total_cost_usd: 0 } }, env: { ACTION: "fix" }, open: "9\tissue\tfalse" }));
 
   it("nothing when the run failed", () => {
     const r = publish({ autofix: fixRun, env: { ...fixEnv, PR_BRANCH: "main" } });

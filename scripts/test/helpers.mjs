@@ -54,10 +54,14 @@ const FAKE_GH = `#!/usr/bin/env bash
 #   FAKE_GH_MERGED  what the merged-PR listing prints: one number per line
 #   FAKE_GH_TODAY   what the daily count prints: one number per line (FAKE_GH_COUNT_FAILS=1 fails)
 #   FAKE_GH_BRANCH_PR  number of the open PR on the branch that \`gh pr list\` is asked about
-#   FAKE_GH_PR_CREATE_FAILS=1  makes \`gh pr create\` fail the way a disabled setting does
+#   FAKE_GH_FORK_PR=1  that PR, or the one that \`gh pr create\` left without labels, is from a fork
+#   FAKE_GH_PR_CREATE_FAILS=1  makes \`gh pr create\` fail the way a disabled setting does;
+#                   =labels: GitHub opened it, but answered with an error for the labels
+#   FAKE_GH_LABELS_FAIL=1  adding labels fails
 set -u
 { printf '%s|' "$@"; echo; } >> "$FAKE_GH_LOG"
 case "$1 \${2:-}" in
+  "api "*"/labels") exit "\${FAKE_GH_LABELS_FAIL:-0}" ;;
   "api "*)
     if [[ "$*" == *"state=open"* ]]; then [[ -n "\${FAKE_GH_OPEN:-}" ]] && printf '%s\\n' "$FAKE_GH_OPEN"
     elif [[ "$*" == *"state=all"* ]]; then
@@ -66,13 +70,17 @@ case "$1 \${2:-}" in
     elif [[ "$*" == *"state=closed"* ]]; then [[ -n "\${FAKE_GH_MERGED:-}" ]] && printf '%s\\n' "$FAKE_GH_MERGED"
     fi
     exit 0 ;;
-  "pr list") echo "\${FAKE_GH_BRANCH_PR:-}" ;;
+  "pr list")
+    number="\${FAKE_GH_BRANCH_PR:-}"
+    if [[ "\${FAKE_GH_PR_CREATE_FAILS:-}" == "labels" ]] && grep -q '^pr|create|' "$FAKE_GH_LOG"; then number=7; fi
+    if [[ -n "$number" && ! ( "\${FAKE_GH_FORK_PR:-}" == "1" && "$*" == *"isCrossRepository | not"* ) ]]; then echo "https://github.test/acme/invoice-bot/pull/$number"; fi ;;
   "label create"|"pr comment"|"issue comment"|"issue edit") exit 0 ;;
   "pr create")
     if [[ "\${FAKE_GH_PR_CREATE_FAILS:-}" == "1" ]]; then
       echo "pull request create failed: GitHub Actions is not permitted to create or approve pull requests" >&2
       exit 1
     fi
+    if [[ "\${FAKE_GH_PR_CREATE_FAILS:-}" == "labels" ]]; then echo "pull request update failed: HTTP 500 (https://api.github.com/graphql)" >&2; exit 1; fi
     echo "https://github.test/acme/invoice-bot/pull/7" ;;
   "issue create") echo "https://github.test/acme/invoice-bot/issues/8" ;;
   *) echo "fake gh: unexpected call: $*" >&2; exit 2 ;;

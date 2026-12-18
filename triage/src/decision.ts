@@ -4,12 +4,13 @@ import type { FaultFacts } from "./facts.js";
 
 export type Action = "investigate" | "fix";
 export type Tier = "sonnet" | "opus";
-export type Models = Record<Tier, { id: string; maxTurns: number; budgetUsd: number }>;
+export type Models = Record<Tier, { id: string; effort: string; maxTurns: number; budgetUsd: number }>;
 
 export interface Decision {
   action: Action;
   tier: Tier;
   model: string;
+  effort: string;
   max_turns: number;
   budget_usd: number;
   /** One line for job outputs and comments. */
@@ -31,7 +32,7 @@ export function parseAction(action: string | undefined): Action {
   return action;
 }
 
-/** "opus", "sonnet" or a model id of either family → our tier. The id, turns and budget stay ours. */
+/** "opus", "sonnet" or a model id of either family → our tier. The id, effort, turns and budget stay ours. */
 export function tierOf(model: string | undefined): Tier {
   const m = /^(?:claude-)?(opus|sonnet)(?:-[a-z0-9-]+)?$/.exec(model ?? "");
   if (!m) throw new Error(`invalid model: ${JSON.stringify((model ?? "").slice(0, 60))} (expected sonnet, opus or a model id of either)`);
@@ -52,6 +53,7 @@ export function decide(wanted: { action: Action; tier: Tier }, facts: Pick<Fault
     action,
     tier: wanted.tier,
     model: m.id,
+    effort: m.effort,
     max_turns: m.maxTurns,
     budget_usd: m.budgetUsd,
     reason: `${action} · ${wanted.tier}${changed ? ` (the flow asked for a fix, but ${changed})` : ""}`,

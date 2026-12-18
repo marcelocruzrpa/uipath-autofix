@@ -7,19 +7,30 @@
 
 export const ZWSP = "​";
 
+// Keeps a merge from closing an issue: "closes #12", "fixes GH-12" and "resolves https://.../issues/12" all
+// do that, in a pull request and in a commit message. In front of a link the keyword is broken, not the link.
+const noClosing = (s) =>
+  s
+    .replace(/#(?=\d)/g, `#${ZWSP}`)
+    .replace(/\b(GH-)(?=\d)/gi, `$1${ZWSP}`)
+    .replace(/\b([cfr])(?=(?:los|ix|esolv)(?:e[sd]?)?:?\s+\S*\/(?:issues|pull)\/\d)/gi, `$1${ZWSP}`);
+
 /**
- * Untrusted text shown as Markdown. A zero-width space after "<", between "!" and "[", and
- * after "@" is invisible to a reader, but the text can then no longer form raw HTML (an
- * <img> included), an image or a mention. Images matter most: GitHub fetches them through
- * its proxy as soon as someone opens the thread, which would hand whatever is in the URL to
- * that host. The insertion does not depend on Markdown context, so it holds inside and
- * outside code.
+ * Untrusted text shown as Markdown. A zero-width space after "<", between "!" and "[", after "@"
+ * and after the "&" of an entity is invisible to a reader, but the text can then no longer form raw
+ * HTML (an <img> included), an image or a mention ("&#64;name" is one too). Images matter most:
+ * GitHub fetches them through its proxy as soon as someone opens the thread, which would hand
+ * whatever is in the URL to that host. The insertion does not depend on Markdown context, so it
+ * holds inside and outside code.
  */
 export const text = (s) =>
-  String(s ?? "")
-    .replace(/</g, `<${ZWSP}`)
-    .replace(/!\[/g, `!${ZWSP}[`)
-    .replace(/@(?=[A-Za-z0-9-])/g, `@${ZWSP}`);
+  noClosing(
+    String(s ?? "")
+      .replace(/</g, `<${ZWSP}`)
+      .replace(/!\[/g, `!${ZWSP}[`)
+      .replace(/@(?=[A-Za-z0-9-])/g, `@${ZWSP}`)
+      .replace(/&(?=#?\w+;)/g, `&${ZWSP}`),
+  );
 
 /** For a value wrapped in a `code span`: one line, and unable to close the span. */
 export const code = (s) => text(s).replace(/`/g, "'").replace(/\s+/g, " ").trim() || "?";
@@ -37,7 +48,7 @@ const CREDENTIALS = [
 const GUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
 /**
- * Personal data that robots write into log messages ("Record 7 of 7: jo@example.com ...").
+ * Personal data that Claude may quote: it can read the arguments of a job in Orchestrator itself.
  * Each pattern is high-precision on purpose: over-redaction destroys the diagnosis. Phone
  * numbers without an international prefix are left alone, because they look like timeouts,
  * row counts and error codes.
@@ -82,12 +93,11 @@ export const hasCredential = (s) => redactCredentials(s) !== String(s ?? "");
  */
 export function titleLine(s, max = 72) {
   const first = String(s ?? "").split(/\r?\n/)[0] ?? "";
-  const line = redact(first)
+  const line = noClosing(redact(first))
     .replace(/[\u0000-\u001f\u007f]/g, " ")
     // Titles are plain text: a code span shows as literal backticks, and a cut one dangles.
     .replace(/`/g, "")
     .replace(/@(?=[A-Za-z0-9-])/g, `@${ZWSP}`)
-    .replace(/#(?=\d)/g, `#${ZWSP}`)
     .replace(/\s+/g, " ")
     .trim();
   if (line.length <= max) return line;

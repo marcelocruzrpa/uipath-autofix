@@ -10,7 +10,7 @@ export function renderSummary(args: { processKey: string; jobKey: string; decisi
   const lines = [
     `### Triage: \`${args.processKey}\``,
     "",
-    `${d.action === "fix" ? "🛠️ **fix**: diagnose and propose a PR" : "🔎 **investigate**: diagnosis only (opens an issue)"}, using **${d.tier}** (\`${d.model}\`, ≤${d.max_turns} turns, ≤$${d.budget_usd})`,
+    `${d.action === "fix" ? "🛠️ **fix**: diagnose and propose a PR" : "🔎 **investigate**: diagnosis only (opens an issue)"}, using **${d.tier}** (\`${d.model}\`, ${d.effort} effort, ≤${d.max_turns} turns, ≤$${d.budget_usd})`,
     "",
     `- Job: \`${args.jobKey}\``,
   ];

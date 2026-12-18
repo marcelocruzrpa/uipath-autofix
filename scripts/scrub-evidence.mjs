@@ -1,35 +1,24 @@
 #!/usr/bin/env node
-// Remove personal data from the captured evidence, in place.
+// Remove the values of arguments from the captured evidence, in place.
 //   usage: scrub-evidence.mjs <raw dir>
 //
 // Runs at the end of gather-evidence.sh, before Claude or an uploaded artifact sees the captures.
-// Orchestrator's own log exclusions do not cover the job record: it holds the
-// job's input and output arguments as they were.
+// Job arguments, queue items and the inputs and outputs in a trace hold the data of the business
+// process, and a fix does not need it. The names of the arguments stay.
 //
-// - Argument and payload fields keep their key names and lose every value.
-// - A field whose name says personal or secret loses its value.
-// - Every other text loses what looks like a credential, an e-mail address, a card number, ...
+// Logs and error texts stay as they are. A robot must not log personal data, keys or passwords:
+// hiding them here would hide a mistake that belongs fixed in the automation.
 //
-// Fails closed: a file that cannot be parsed cannot be redacted, so its content is dropped.
+// Fails closed: a file that cannot be parsed cannot be judged, so its content is dropped.
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { redact } from "./lib/scrub.mjs";
 
 const REDACTED = "[REDACTED]";
 
-/** Job arguments and queue transaction data: an unknown key name is no reason to keep a value. */
-const PAYLOAD_FIELDS = new Set(["inputarguments", "outputarguments", "inputs", "outputs", "specificcontent", "output", "analytics"]);
+/** InputArguments, outputs, hitlTaskInputs, input.value, ... and the data of a queue item: SpecificContent, OutputData, ... */
+const isPayload = (key) => /(input|output|argument)s?([._]?(data|value))?$|^specific(content|data)$|^analytics(data)?$/i.test(key);
 
-// Long fragments are matched anywhere in a key; short ones only as a whole word, because
-// "sin" is in "ProcesSINg" and "tax" is in "synTAX". ProcessingExceptionType must survive.
-const SENSITIVE_PART =
-  /password|passwd|secret|credential|apikey|api_key|accesstoken|refreshtoken|privatekey|firstname|lastname|surname|fullname|givenname|maidenname|dateofbirth|birthdate|birthday|email|phone|mobile|postcode|postalcode|sortcode|iban|swift|cvv|cvc|applicant|customer|salary|income|address|nationalid|passport|driverlicen[cs]e|taxid|ssn/i;
-const SENSITIVE_WORD = new Set(["ssn", "sin", "nino", "dob", "tax", "vat", "nif", "pan", "zip", "card", "account", "routing", "pin", "pass", "pwd", "token", "auth", "otp"]);
-const words = (key) => key.split(/[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/);
-
-export const isSensitiveKey = (key) => SENSITIVE_PART.test(key) || words(key).some((w) => SENSITIVE_WORD.has(w.toLowerCase()));
-
-/** Keep the structure and the key names, drop the values. Null and booleans carry nothing personal. */
+/** Keep the structure and the key names, drop the values. Null and booleans say nothing about a person. */
 function blank(node) {
   if (Array.isArray(node)) return node.map(blank);
   if (node && typeof node === "object") return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, blank(v)]));
@@ -56,42 +45,31 @@ function scrubText(text) {
       /* not JSON after all */
     }
   }
-  return redact(text);
+  return text;
 }
 
 export function scrub(node) {
   if (typeof node === "string") return scrubText(node);
   if (Array.isArray(node)) return node.map(scrub);
   if (!node || typeof node !== "object") return node;
-  return Object.fromEntries(
-    Object.entries(node).map(([key, value]) => {
-      if (PAYLOAD_FIELDS.has(key.toLowerCase())) return [key, blankPayload(value)];
-      if (value !== null && isSensitiveKey(key)) return [key, REDACTED];
-      return [key, scrub(value)];
-    }),
-  );
+  return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, isPayload(key) ? blankPayload(value) : scrub(value)]));
 }
 
 function main(dir) {
-  for (const name of readdirSync(dir)) {
+  for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
     const path = join(dir, name);
-    if (name.endsWith(".stderr")) {
-      writeFileSync(path, redact(readFileSync(path, "utf8")));
-      continue;
-    }
-    if (!name.endsWith(".json")) continue;
     let data;
     try {
-      data = JSON.parse(readFileSync(path, "utf8").replace(/^﻿/, ""));
+      data = JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
     } catch {
       rmSync(path);
-      writeFileSync(`${path.slice(0, -5)}.stderr`, "The capture was not valid JSON, so it could not be redacted and was dropped.\n");
+      writeFileSync(`${path.slice(0, -5)}.stderr`, "The capture was not valid JSON, so its arguments could not be removed and it was dropped.\n");
       console.log(`::warning::${name} was not valid JSON and was dropped`);
       continue;
     }
     writeFileSync(path, `${JSON.stringify(scrub(data), null, 2)}\n`);
   }
-  console.log("evidence redacted");
+  console.log("argument values removed");
 }
 
 if (process.argv[1]?.endsWith("scrub-evidence.mjs")) {

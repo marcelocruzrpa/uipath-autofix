@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // Render what is published from the .autofix/ artifacts.
-//   usage: render-body.mjs pr|issue|comment|comment-merged|title|diagnosis-summary <autofix_dir>
+//   usage: render-body.mjs pr|issue|comment|comment-issue|comment-merged|title|diagnosis-summary <autofix_dir>
 //     pr, issue, comment   the Markdown body
+//     comment-issue        the comment on an open issue, with the reason when this run tried a fix
 //     comment-merged       the comment for a fix PR that is already merged
 //     title                one plain line for the PR/issue title and the commit subject
 //     diagnosis-summary    Markdown for the Actions run summary
-//   env:   SIGNATURE, RUN_URL, JOB_KEY, PROCESS_KEY, TIER, STUDIO
+//   env:   SIGNATURE, RUN_URL, JOB_KEY, PROCESS_KEY, TIER, CLAUDE_RESULT (cancelled: it reached its
+//          time limit), STUDIO
 //          (passed | failed | skipped: the project check's result, from the job output)
 //
 // decision.json is written by the triage job and is printed as trusted Markdown: the
@@ -59,9 +61,43 @@ if (kind === "diagnosis-summary") {
 
 const lines = [];
 const out = (s = "") => lines.push(s);
+const fenced = (s) => {
+  out("```");
+  // File names and messages in here come from the patch, so keep them from closing the fence.
+  out(text(s.trim().slice(0, 3000)).replace(/`/g, "'"));
+  out("```");
+};
+const refusal = dxRun?.is_error === true && typeof dxRun.result === "string" ? dxRun.result.trim().slice(0, 300) : "";
+const noDiagnosis = refusal
+  ? `Claude could not run: \`${code(refusal)}\``
+  : "Claude did not return a structured diagnosis (turn, budget or time limit, or an error). See the run log.";
+const timedOut = e.CLAUDE_RESULT === "cancelled";
+function whyNoPullRequest() {
+  const rejected = typeof validation === "string" && /rejected|not well-formed|invalid JSON|not allowed/.test(validation);
+  if (rejected) {
+    out("### Why there is no PR");
+    out("A fix was attempted but failed validation:");
+    fenced(validation);
+    out();
+  } else if (fix && e.STUDIO !== "passed" && e.STUDIO !== "skipped") {
+    out("### Why there is no PR");
+    if (e.STUDIO === "failed") {
+      out(`A fix was written${repair ? " and repaired once" : ""}, but the project does not pass UiPath's check with it:`);
+      fenced(typeof studioReport === "string" && studioReport.trim() ? studioReport : "(no report: see the run log)");
+    } else {
+      out("A fix was written, but the project check did not finish, so nobody knows whether it works. See the run log.");
+    }
+    out("The patch is in the run's `autofix` artifact (`fix.patch`).");
+    out();
+  } else if (dx && !fix && (fixRun || (timedOut && dx.is_code_fix === true)) && e.STUDIO !== "passed" && e.STUDIO !== "skipped") {
+    out("### Why there is no PR");
+    out("Claude did not finish the fix (turn, budget or time limit, or an error). See the run log.");
+    out();
+  }
+}
 
-if (kind === "comment" || kind === "comment-merged") {
-  if (kind === "comment") {
+if (kind === "comment" || kind === "comment-issue" || kind === "comment-merged") {
+  if (kind !== "comment-merged") {
     out(`🔁 **Seen again:** job ${job} faulted with the same error signature \`${sig}\`.`);
   } else {
     // On a fix PR that is already merged: the fault recurs until the fixed package is deployed.
@@ -71,7 +107,13 @@ if (kind === "comment" || kind === "comment-merged") {
   if (decision) out(`Decision: ${text(decision.reason)}`);
   if (dx?.root_cause) out(`Latest diagnosis (${text(dx.confidence)}): ${text(dx.root_cause)}`);
   out(`Run: ${e.RUN_URL}`);
-  emit(lines.join("\n") + "\n");
+  if (kind === "comment-issue") {
+    // Without a run of Claude this is only the same fault again.
+    if (!dx && (timedOut || existsSync(join(dir, "diagnose-run.json")))) out(noDiagnosis);
+    out();
+    whyNoPullRequest();
+  }
+  emit(lines.join("\n").trimEnd() + "\n");
   process.exit(0);
 }
 
@@ -127,9 +169,7 @@ if (dx) {
   }
 } else {
   out("### ⚠️ No diagnosis was produced");
-  const reason = dxRun?.is_error === true && typeof dxRun.result === "string" ? dxRun.result.trim().slice(0, 300) : "";
-  if (reason) out(`Claude could not run: \`${code(reason)}\``);
-  else out("Claude did not return a structured diagnosis (turn or budget limit, or an error). See the run log.");
+  out(noDiagnosis);
   out();
 }
 
@@ -146,12 +186,6 @@ if (kind === "pr" && repair) {
   for (const c of list(repair.caveats)) out(`- ⚠️ ${text(c)}`);
   out();
 }
-const fenced = (s) => {
-  out("```");
-  // File names and messages in here come from the patch, so keep them from closing the fence.
-  out(text(s.trim().slice(0, 3000)).replace(/`/g, "'"));
-  out("```");
-};
 if (kind === "pr") {
   out("### Project check");
   if (e.STUDIO === "passed") out("✅ UiPath's own check passed.");
@@ -159,24 +193,7 @@ if (kind === "pr") {
   if (e.STUDIO === "passed" && typeof studioReport === "string" && studioReport.trim()) fenced(studioReport);
   out();
 }
-const rejected = typeof validation === "string" && /rejected|not well-formed|invalid JSON|not allowed/.test(validation);
-if (kind === "issue" && !rejected && fix && e.STUDIO !== "passed" && e.STUDIO !== "skipped") {
-  out("### Why there is no PR");
-  if (e.STUDIO === "failed") {
-    out(`A fix was written${repair ? " and repaired once" : ""}, but the project does not pass UiPath's check with it:`);
-    fenced(typeof studioReport === "string" && studioReport.trim() ? studioReport : "(no report: see the run log)");
-  } else {
-    out("A fix was written, but the project check did not finish, so nobody knows whether it works. See the run log.");
-  }
-  out("The patch is in the run's `autofix` artifact (`fix.patch`).");
-  out();
-}
-if (kind === "issue" && rejected) {
-  out("### Why there is no PR");
-  out("A fix was attempted but failed validation:");
-  fenced(validation);
-  out();
-}
+if (kind === "issue") whyNoPullRequest();
 
 if (typeof triage?.summary_md === "string") {
   out("---");

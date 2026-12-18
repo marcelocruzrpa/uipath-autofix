@@ -10,7 +10,8 @@
 # Files are verbatim `--output json` captures named after the command, which is the
 # layout the uipath-troubleshoot skill reuses instead of re-fetching. 7 API calls per
 # fault (10 with queue evidence), well inside the 100 req/min tenant budget; never uses
-# `logs --export` (100/day). Personal data is removed from every file before this ends.
+# `logs --export` (100/day). The values of arguments are removed from every file before
+# this ends; logs and error texts stay as they are.
 set -uo pipefail
 
 OUT="${1:?usage: gather-evidence.sh <out_dir>}"
@@ -48,16 +49,16 @@ node -e '
   require("fs").writeFileSync(process.argv[1], JSON.stringify({ error: e.FAULT_INFO, log_tail: e.LOG_TAIL || null }, null, 2) + "\n");
 ' "$OUT/caller-evidence.json"
 
-# Runs last on every path: compute the signature from the original error text, then remove
-# personal data from all captures.
+# Runs last on every path: compute the signature from the error text as it arrived, then remove
+# the values of arguments from all captures.
 finish() {
   SIG="$(node "$TRIAGE_CLI" --evidence "$OUT" --print-signature)" node -e '
     const fs = require("fs"), f = process.argv[1], c = JSON.parse(fs.readFileSync(f, "utf8"));
     fs.writeFileSync(f, JSON.stringify({ ...c, signature: process.env.SIG }, null, 2) + "\n");
   ' "$OUT/context.json"
   if ! node "$HERE/scrub-evidence.mjs" "$OUT"; then
-    rm -rf "$OUT"   # unredacted captures must not reach the artifact upload
-    echo "::error::The evidence could not be redacted, so it was deleted"; exit 1
+    rm -rf "$OUT"   # captures with argument values must not reach the artifact upload
+    echo "::error::The argument values could not be removed from the evidence, so it was deleted"; exit 1
   fi
 }
 

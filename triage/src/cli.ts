@@ -20,6 +20,7 @@ function writeOutputs(d: Decision, signature: string, decisionSha256: string) {
     action: d.action,
     tier: d.tier,
     model: d.model,
+    effort: d.effort,
     max_turns: d.max_turns,
     budget_usd: d.budget_usd,
     signature,
@@ -49,7 +50,7 @@ function main() {
 
   const evidence = loadEvidence(values.evidence);
   const { context } = evidence;
-  // gather-evidence.sh asks for this before it redacts personal data, so that the signature
+  // gather-evidence.sh asks for this before it removes argument values, so that the signature
   // always comes from the original error text.
   if (values["print-signature"]) {
     process.stdout.write(faultSignature(context.process_key, faultInfo(evidence)));

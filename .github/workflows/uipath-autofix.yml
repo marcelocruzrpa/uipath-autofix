@@ -10,7 +10,8 @@
 #   job's artifact, stages the patch itself and judges what git actually staged, and keeps
 #   the triage decision only when it matches the hash the triage job reported.
 # - The UiPath External Application has read-only scopes.
-# - Personal data is removed from the evidence before Claude or an artifact gets it.
+# - The values of arguments are removed from the evidence before Claude or an artifact gets it.
+#   Logs and error texts are used as they are: robots must not log personal data or secrets.
 # - A fix that does not pass the check never becomes a pull request.
 # - A fault that is already tracked (an open PR or issue, or a fix merged in the last days)
 #   gets a comment, not another Claude run.
@@ -75,6 +76,7 @@ jobs:
       action: ${{ steps.decide.outputs.action }}
       tier: ${{ steps.decide.outputs.tier }}
       model: ${{ steps.decide.outputs.model }}
+      effort: ${{ steps.decide.outputs.effort }}
       max_turns: ${{ steps.decide.outputs.max_turns }}
       budget_usd: ${{ steps.decide.outputs.budget_usd }}
       signature: ${{ steps.decide.outputs.signature }}
@@ -115,6 +117,7 @@ jobs:
           UIPATH_CLIENT_SECRET: ${{ secrets.UIPATH_CLIENT_SECRET }}
 
       - name: Gather evidence
+        id: evidence
         run: bash toolkit/scripts/gather-evidence.sh project/.local/investigations/raw
         env:
           FAULT_INFO: ${{ inputs.info }}
@@ -163,9 +166,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
           MAX_PER_DAY: ${{ inputs.max_per_day }}
 
-      # Also when triage fails: the evidence and its .stderr files are what explain why.
+      # Also when a later step fails: the evidence and its .stderr files are what explain why. Not when
+      # the evidence step itself was stopped: its last act is to remove the argument values.
       - name: Upload evidence and decision
-        if: always()
+        if: always() && steps.evidence.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: triage
@@ -202,6 +206,7 @@ jobs:
       MODE: ${{ needs.triage.outputs.action }}
       TIER: ${{ needs.triage.outputs.tier }}
       MODEL: ${{ needs.triage.outputs.model }}
+      EFFORT: ${{ needs.triage.outputs.effort }}
       MAX_TURNS: ${{ needs.triage.outputs.max_turns }}
       BUDGET_USD: ${{ needs.triage.outputs.budget_usd }}
     steps:
@@ -296,6 +301,11 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+      # run-claude.sh does this itself, unless it is killed. Your own runner could then not clean up.
+      - name: Make the toolkit writable again
+        if: always()
+        run: if [[ -d toolkit ]]; then chmod -R u+w toolkit; fi
+
   validate:
     name: Project check
     needs: claude
@@ -334,6 +344,7 @@ jobs:
     env:
       MODE: ${{ needs.triage.outputs.action }}
       MODEL: ${{ needs.triage.outputs.model }}
+      EFFORT: ${{ needs.triage.outputs.effort }}
       MAX_TURNS: ${{ needs.triage.outputs.max_turns }}
       BUDGET_USD: ${{ needs.triage.outputs.budget_usd }}
       UIPATH_ACCESS: "false"
@@ -391,6 +402,10 @@ jobs:
           include-hidden-files: true
           retention-days: 14
 
+      - name: Make the toolkit writable again
+        if: always()
+        run: if [[ -d toolkit ]]; then chmod -R u+w toolkit; fi
+
   revalidate:
     name: Project check after the repair
     needs: repair
@@ -415,8 +430,12 @@ jobs:
   publish:
     name: Publish PR or issue
     needs: [triage, claude, validate, repair, revalidate]
+    # A run that somebody stopped publishes nothing: it says nothing about the fault or the fix. A job
+    # that reached its time limit has the result 'cancelled' too, but cancelled() is then false: what
+    # was found and paid for until then is published.
     if: >-
-      always() && needs.triage.outputs.limited != 'true'
+      !cancelled()
+      && needs.triage.outputs.limited != 'true'
       && (needs.triage.outputs.action == 'investigate' || needs.triage.outputs.action == 'fix')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -487,6 +506,7 @@ jobs:
           ACTION: ${{ needs.triage.outputs.action }}
           TIER: ${{ needs.triage.outputs.tier }}
           HAS_PATCH: ${{ needs.claude.outputs.has_patch }}
+          CLAUDE_RESULT: ${{ needs.claude.result }}   # cancelled = it reached its time limit, see above
           VALIDATION: ${{ needs.repair.outputs.validation || needs.claude.outputs.validation }}
           # From job outputs, so the job that hosts the model cannot set it. Once a repair ran,
           # only the second check can pass. Empty means the check did not finish: no PR then.

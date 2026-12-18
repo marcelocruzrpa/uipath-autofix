@@ -6,9 +6,12 @@ import { createHash } from "node:crypto";
  * - the job.faulted webhook, which is where the flow gets it: one line, JSON-escaped a
  *   second time (a literal backslash-r backslash-n for each line break, backslash-quote for
  *   each quote), and with a different first and last segment.
- * Both carry the same exception line ("System.NullReferenceException: ...") and the same
- * workflow frames (`at Assign "Normalize Customer Note"`), so those make the signature.
- * A text with neither, such as a plain message, is used whole.
+ * Both carry the same exception line ("System.NullReferenceException: ..."), with the next line of
+ * its message, and the same place: the workflow frames (`at Assign "Normalize Customer Note"`), or
+ * in code the innermost function of the project. Those make the signature. A text with neither,
+ * such as a plain message, is used whole.
+ *
+ * The FaultTriage flow tells faults apart by the same parts (script_compare). Change both together.
  */
 export function canonicalInfo(info: string): string {
   let text = info;
@@ -20,10 +23,38 @@ export function canonicalInfo(info: string): string {
     }
   }
   const lines = text.split(/\r?\n/);
-  const exception = lines.find((l) => /^\s*[A-Za-z_][\w.`]*(Exception|Error)\b[^:]*:/.test(l));
-  const frames = lines.filter((l) => /^\s*at [^\s"(][^"(]*"[^"]*"\s*$/.test(l));
-  const key = exception === undefined ? frames : [exception, ...frames];
-  return key.length ? key.join("\n") : text;
+  const first = lines.findIndex((l) => /^\s*[A-Za-z_][\w.`]*(Exception|Error)\b[^:]*:/.test(l));
+  const activities = lines.filter((l) => /^\s*at [^\s"(][^"(]*".*"\s*$/.test(l));
+  // The robot runs a coded workflow inside an activity of its own: at MainActivityChild "Main".
+  const inCode = activities.length === 0 || activities.some((l) => /^\s*at \S+ActivityChild "/.test(l));
+  const code = inCode ? codePlace(lines) : [];
+  if (first < 0 && activities.length === 0) return text;
+  if (first < 0) return [...code, ...(inCode ? lines.filter((l) => l.trim() !== "").slice(0, 1) : []), ...activities].join("\n");
+  // "Validation failed:" says nothing without its next line. Data such as JSON, and a long id, differ each time.
+  const next = lines
+    .slice(first + 1)
+    .filter((l) => l.trim() !== "")
+    .slice(0, 1)
+    .filter((l) => !/^\s*(at |File "|---|[{[<])/.test(l))
+    .map((l) => l.replace(/\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi, "<id>").replace(/\b(?=[A-Za-z_]*\d[\d_]*[A-Za-z][A-Za-z_]*\d)\w{8,}\b/g, "<id>"));
+  // That line comes last: a long one must not push the activities out of what is compared.
+  return [...code, lines[first], ...activities, ...next].join("\n");
+}
+
+/**
+ * Code has no activity names. The innermost function of the project's own code tells two faults
+ * with the same message apart. The path and the line number are left out: they change with each
+ * version. .NET and JavaScript list the innermost call first, Python last.
+ */
+function codePlace(lines: string[]): string[] {
+  const calls = lines.filter((l) => /^\s*at [^\s"(][^"(]*\(/.test(l) && !/node_modules|node:|\(<anonymous>\)/.test(l));
+  const own = calls.filter((l) => !/^\s*at (System|Microsoft|UiPath|Newtonsoft|CallSite)\./.test(l));
+  // .NET knows the file of the project's own code, but not that of a library.
+  const call = own.find((l) => / in .+:line \d+\s*$/.test(l)) ?? own[0] ?? calls[0];
+  if (call !== undefined) return [call.slice(0, call.indexOf("(")).trim().replace(/\bNamespace_\w+/, "Namespace")];
+  const python = lines.filter((l) => /^\s*File "[^"]+", line \d+/.test(l)).reverse();
+  const frame = python.find((l) => !/site-packages|dist-packages|[\\/]lib[\\/]python|[\\/]python\d+[\\/]lib[\\/]|"</i.test(l)) ?? python[0];
+  return frame === undefined ? [] : [frame.trim().replace(/^File ".*?([^"\\/]+)", line \d+/, "$1")];
 }
 
 /**

@@ -7,6 +7,7 @@
 #                     did not finish, and then there is no pull request
 #        PR_BRANCH    branch name the caller waits for (fix/... or autofix/...); optional
 #        DRAFT_PR     true to open pull requests as drafts
+#        CLAUDE_RESULT  result of the job that ran Claude; cancelled means it reached its time limit
 #        PR_TOKEN     token that may create pull requests where the Actions token may not
 #   GITHUB_OUTPUT: result=pr-<n> | issue-<n> | comment-<n> | merged-<n>
 #        How the run ended, for the caller that waits for it (the workflow names an artifact
@@ -47,6 +48,14 @@ merged_pr="$(sed -n 's/^merged_pr=//p' <<<"$threads")"
 # The claude job is skipped for a fault that is already tracked; its result file tells.
 claude_ran=false
 if [[ -f "$AF/diagnose-run.json" ]]; then claude_ran=true; fi
+# An attempt counts when it gave a diagnosis or cost something. A rejected key, no credit or an
+# outage is no attempt: the next fault then tries again.
+attempted=false
+if [[ "${ACTION:-}" == "fix" && "$claude_ran" == true ]] && { [[ -f "$AF/diagnose.json" ]] || node -e '
+  let run = {}; try { run = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); } catch {}
+  process.exit(run?.total_cost_usd > 0 ? 0 : 1);' "$AF/diagnose-run.json"; }; then attempted=true; fi
+# At the time limit Claude is killed before it can write down what it cost. It would cost the same again.
+if [[ "${ACTION:-}" == "fix" && "${CLAUDE_RESULT:-}" == "cancelled" ]]; then claude_ran=true; attempted=true; fi
 # Appended to the issue or comment when a validated fix could not become a pull request.
 extra_note=""
 
@@ -62,9 +71,31 @@ comment_on() {
 # One fix attempt per issue: triage reads this label and does not start another.
 mark_fix_attempted() {
   local issue="$1"
-  if [[ -n "$issue" && "${ACTION:-}" == "fix" && "$claude_ran" == true ]]; then
+  if [[ -n "$issue" && "$attempted" == true ]]; then
     gh issue edit "$issue" --add-label "$FIX_ATTEMPTED_LABEL" >/dev/null || true
   fi
+}
+
+# own_pr <branch> [commit]: the URL of the open pull request from this branch of this repository,
+# with this commit at its head. --head compares only the name, which a fork can use as well.
+own_pr() {
+  gh pr list --head "$1" --state open --json url,isCrossRepository,headRefOid \
+    --jq "[.[] | select((.isCrossRepository | not) and (\"${2:-}\" == \"\" or .headRefOid == \"${2:-}\"))][0].url // empty"
+}
+
+# created_anyway <branch>: the URL of the pull request for the commit that was just pushed, or an
+# error when there is none. gh pr create first opens the pull request and then adds the labels. GitHub
+# can fail in between, and then it is open without labels, so find-thread.sh would not see it.
+created_anyway() {
+  local url try
+  url="$(own_pr "$1" "$(git rev-parse HEAD)")" || return 1
+  [[ -n "$url" ]] || return 1
+  for try in 1 2 3; do
+    if gh api "repos/{owner}/{repo}/issues/${url##*/}/labels" -f "labels[]=uipath-autofix" ${TIER:+-f "labels[]=model:${TIER}"} >/dev/null; then echo "$url"; return; fi
+    sleep "$((try * ${RETRY_PAUSE:-5}))"
+  done
+  echo "::warning::pull request $url has no label uipath-autofix: add it, or the next fault gets a second fix" >&2
+  echo "$url"
 }
 
 # The claude job hosts the model, so its verdict (VALIDATION) is not what decides here.
@@ -84,7 +115,7 @@ if [[ -n "${PR_BRANCH:-}" ]]; then
     echo "::error::pr_branch must look like fix/<name> or autofix/<name>"; exit 1
   fi
   if [[ -z "$existing_pr" ]]; then
-    existing_pr="$(gh pr list --head "$PR_BRANCH" --state open --json number --jq '.[0].number // empty')"
+    existing_pr="$(own_pr "$PR_BRANCH")"; existing_pr="${existing_pr##*/}"
   fi
 fi
 
@@ -125,7 +156,7 @@ if [[ "${ACTION:-}" == "fix" && "${HAS_PATCH:-false}" == "true" && -s "$AF/fix.p
     if [[ "${DRAFT_PR:-false}" == "true" ]]; then draft=(--draft); fi
     if url="$(GH_TOKEN="${PR_TOKEN:-$GH_TOKEN}" gh pr create --base "${BASE_BRANCH:-main}" --head "$branch" \
       --title "fix(${PROCESS_KEY}): ${cause:-autofix for faulted job}" \
-      --body-file "$AF/body.md" "${draft[@]}" "${labels[@]}")"; then
+      --body-file "$AF/body.md" "${draft[@]}" "${labels[@]}")" || url="$(created_anyway "$branch")"; then
       summary "🛠️ Opened PR: $url"
       mark_fix_attempted "$existing_issue"
       report pr "$url"
@@ -139,9 +170,10 @@ if [[ "${ACTION:-}" == "fix" && "${HAS_PATCH:-false}" == "true" && -s "$AF/fix.p
   fi
 fi
 
-# A fix for this fault was merged recently and nothing is open: the fault recurs until the
-# fixed package is deployed. Triage skipped Claude for that reason, so only say so.
-if [[ -z "$existing_issue" && -n "$merged_pr" && "$claude_ran" != true ]]; then
+# A fix for this fault was merged recently: the fault recurs until the fixed package is deployed.
+# Claude was skipped, so only say so. An older issue can still be open, because a merge does not
+# close it, but the merged fix is the news.
+if [[ -n "$merged_pr" && "$claude_ran" != true ]]; then
   comment_on pr "$merged_pr" comment-merged "↪️ A fix for this fault was merged in pr #$merged_pr, so I added a comment there instead of starting a new diagnosis."
   report merged "$merged_pr"
   exit 0
@@ -149,7 +181,7 @@ fi
 
 # No pull request: comment on the issue that already tracks the fault, or open one.
 if [[ -n "$existing_issue" ]]; then
-  comment_on issue "$existing_issue"
+  comment_on issue "$existing_issue" comment-issue
   mark_fix_attempted "$existing_issue"
   # A fix attempt that ended here is news for a person, unlike the same fault seen again.
   if [[ "${ACTION:-}" == "fix" && "$claude_ran" == true ]]; then report issue "$existing_issue"; else report comment "$existing_issue"; fi
@@ -160,7 +192,7 @@ render issue "$AF" > "$AF/body.md"
 if [[ -n "$extra_note" ]]; then printf '\n%s\n' "$extra_note" >> "$AF/body.md"; fi
 cause="$(title_cause)"
 issue_labels=("${labels[@]}" --label uipath-autofix:investigate)
-if [[ "${ACTION:-}" == "fix" && "$claude_ran" == true ]]; then issue_labels+=(--label "$FIX_ATTEMPTED_LABEL"); fi
+if [[ "$attempted" == true ]]; then issue_labels+=(--label "$FIX_ATTEMPTED_LABEL"); fi
 url="$(gh issue create --title "[autofix] ${PROCESS_KEY}: ${cause:-faulted job ${JOB_KEY}}" \
   --body-file "$AF/body.md" "${issue_labels[@]}")"
 summary "🔎 Opened issue: $url"
