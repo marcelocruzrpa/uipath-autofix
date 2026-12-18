@@ -18,12 +18,6 @@ flowchart TD
     A -->|already tracked| C[Comment]
 ```
 
-## Status
-
-Release **v2.0.1**. Project repos call it at the tag `v2`, which moves to each new 2.x release. v2.0.1 has not yet run on GitHub with a real fault.
-
-Measured fix runs on small test projects took 6 to 9 minutes and cost $0.64 to $0.67, at `medium` effort. v2.0.1 runs at `high` effort, which is not measured yet. The caps are in [Costs and limits](docs/SETUP.md#costs-and-limits).
-
 ## What you get
 
 | Result | On GitHub | Artifact | In the flow |
@@ -86,24 +80,6 @@ Full steps and the settings of each project: [docs/SETUP.md](docs/SETUP.md).
 - Keep project repos private: their run logs, artifacts and issues hold fault data.
 
 Details: [docs/SECURITY.md](docs/SECURITY.md).
-
-## Change it
-
-| Path | What |
-|---|---|
-| `.github/workflows/uipath-autofix.yml` | The reusable workflow |
-| `.github/workflows/_validate.yml` | The project check: Windows for RPA, Linux for the rest |
-| `templates/project-caller.yml` | The caller to copy into a project repo |
-| `triage/` | Evidence, fault signature and decision. `models.json` holds the model ids, their effort and the turn and dollar caps |
-| `scripts/` | The steps of the workflow, with their tests |
-| `prompts/`, `schemas/` | What Claude is asked, and the shape of its answers. `project-rules.md` has the rules per kind of project |
-| `docs/` | Setup and security |
-
-```bash
-npm install
-npm run typecheck
-npm test     # needs bash, git, and python3 or python
-```
 
 ## Related
 

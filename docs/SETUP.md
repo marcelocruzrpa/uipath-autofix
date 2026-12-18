@@ -68,7 +68,7 @@ Add the process to the flow's table `FaultTriageConfig`: [columns and rules](htt
 
 ## Costs and limits
 
-- **Claude:** the effort and the turn and dollar caps of each model are in `triage/models.json`. Both models run at `high` effort: more thorough than the `medium` that Claude Code uses by default, but slower and more expensive. Sonnet defaults to 40 turns and $3, Opus to 60 turns and $10. The caps apply to each phase, and a fix run has two (diagnose, then fix), so the ceiling for one fault is $6 on Sonnet and $20 on Opus. The PR or issue shows the actual cost, and [Status](../README.md#status) has measured runs.
+- **Claude:** the effort and the turn and dollar caps of each model are in `triage/models.json`. Both models run at `high` effort: more thorough than the `medium` that Claude Code uses by default, but slower and more expensive. Sonnet defaults to 40 turns and $3, Opus to 60 turns and $10. The caps apply to each phase, and a fix run has two (diagnose, then fix), so the ceiling for one fault is $6 on Sonnet and $20 on Opus. The PR or issue shows the actual cost. Measured fix runs on small test projects took 6 to 9 minutes and cost $0.64 to $0.67, at `medium` effort. Runs at `high` effort are not measured yet.
   - A fix that does not pass the check adds one repair phase with the same cap, so the ceiling is then $9 on Sonnet and $30 on Opus.
 - **A tracked fault** costs no Claude run: see [Already tracked faults](../README.md#already-tracked-faults).
 - **GitHub Actions:** an RPA project is built on Windows, which uses included minutes of a private repo at a higher rate than Linux. Everything else is checked on Linux.
