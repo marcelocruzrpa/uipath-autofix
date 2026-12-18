@@ -17,7 +17,7 @@ function programs(scripts) {
 
 describe("run-claude.sh", { skip: noBash }, () => {
   /** Runs a phase with a toolkit copy and a stand-in `claude` that does `during`. */
-  function phase(name, during = "") {
+  function phase(name, during = "", env = {}) {
     const toolkit = join(tempDir(), "toolkit");
     mkdirSync(toolkit);
     for (const d of ["scripts", "prompts", "schemas"]) cpSync(join(ROOT, d), join(toolkit, d), { recursive: true });
@@ -28,7 +28,7 @@ describe("run-claude.sh", { skip: noBash }, () => {
     const r = bash("run-claude.sh", [name], {
       cwd,
       path,
-      env: { TOOLKIT_DIR: posix(toolkit), ARGS: posix(args), MODEL: "m", EFFORT: "high", MAX_TURNS: "1", BUDGET_USD: "1", JOB_KEY: "j", PROCESS_KEY: "p", MODE: "fix", ANTHROPIC_API_KEY: "x", PROTECTED_PATHS: "", GITHUB_OUTPUT: "" },
+      env: { TOOLKIT_DIR: posix(toolkit), ARGS: posix(args), MODEL: "m", EFFORT: "high", MAX_TURNS: "1", BUDGET_USD: "1", JOB_KEY: "j", PROCESS_KEY: "p", MODE: "fix", ANTHROPIC_API_KEY: "x", PROTECTED_PATHS: "", GITHUB_OUTPUT: "", ...env },
     });
     const all = existsSync(args) ? readFileSync(args, "utf8").split("\n") : [];
     return { ...r, toolkit, args: all, denied: all.slice(all.indexOf("--disallowedTools") + 1), script: readFileSync(join(toolkit, "scripts", "run-claude.sh"), "utf8") };
@@ -48,6 +48,14 @@ describe("run-claude.sh", { skip: noBash }, () => {
       const { args, code, out } = phase(name);
       assert.equal(code, 0, out);
       assert.equal(args[args.indexOf("--effort") + 1], "high", name);
+    }
+  });
+
+  it("runs at Claude Code's own effort when the workflow sets none, as the v2.0.0 workflow does", () => {
+    for (const name of ["diagnose", "repair"]) {
+      const { args, code, out } = phase(name, "", { EFFORT: "" });
+      assert.equal(code, 0, out);
+      assert.ok(args.includes("--model") && !args.includes("--effort"), name);
     }
   });
 
