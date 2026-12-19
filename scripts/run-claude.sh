@@ -30,7 +30,10 @@ DENIED=("Read(~/.uipath/.auth)" "Read(~/.uipath/profiles/**)" "Read(//proc/**)")
 deny_writes() { local p; for p in "$@"; do DENIED+=("Edit($p)" "Write($p)"); done; }
 # What scripts/check-staged.mjs refuses to publish, so the model hears "no" at the edit
 # instead of producing a patch that is rejected later. That check stays the authority.
-PROTECTED=("./.git/**" "./.github/**" "./.autofix/**" "./.claude/**" "./.cursor/**" "./.vscode/**" "./.devcontainer/**")
+# That check refuses every dot-folder but UiPath's own. A rule that general would also stop the
+# diagnosis from writing to .local/, so the usual ones are named.
+PROTECTED=("./.git/**" "./.github/**" "./.autofix/**" "./.claude/**" "./.cursor/**" "./.vscode/**" "./.devcontainer/**"
+  "./.agents/**" "./.codex/**" "./.gemini/**" "./.windsurf/**" "./.idea/**")
 for name in .mcp.json CLAUDE.md AGENTS.md NuGet.Config; do PROTECTED+=("./$name" "./**/$name"); done
 # The project's own list, for example a folder that holds test data.
 while IFS= read -r path; do
@@ -62,7 +65,12 @@ case "$PHASE" in
     DENIED+=("Bash(uip login *)" "Bash(uip logout *)" "Bash(git *)" "Bash(uip or * --export*)"
       "Bash(uip * --destination*)" "Bash(uip * -d*)" "Bash(uip * --output-dir*)" "Bash(uip * --log-file*)"
       # These two take the path in --output as well, which every command has for its format.
-      "Bash(uip or *attachments*download*)" "Bash(uip or *healing-data*)")
+      "Bash(uip or *attachments*download*)" "Bash(uip or *healing-data*)"
+      # tee and mkdir take more than one path, and the allow rules above only look at the first.
+      # Claude Code refuses a path outside the checkout by itself, and applies the Edit rules below
+      # to these commands too. These rules keep the rest of the checkout out of reach as well.
+      "Bash(tee .local/investigations/* *)" "Bash(tee -a .local/investigations/* *)"
+      "Bash(mkdir -p .local/investigations* *)" "Bash(tee *..*)" "Bash(mkdir *..*)")
     deny_writes "${PROTECTED[@]}"
     SCHEMA="$TOOLKIT_DIR/schemas/diagnosis.schema.json"
     ;;

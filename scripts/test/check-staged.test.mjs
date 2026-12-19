@@ -83,7 +83,7 @@ describe("check-staged rules", () => {
   });
 
   it("accepts ordinary project paths, matching extensions case-insensitively", () => {
-    for (const p of ["Main.xaml", "Main.XAML", "Workflows/Submit Invoice.xaml", "Workflows/Validação.xaml", "project.json", "Docs/Readme.md", ".objects/abc/.data/selector.json"]) {
+    for (const p of ["Main.xaml", "Main.XAML", "Workflows/Submit Invoice.xaml", "Workflows/Validação.xaml", "project.json", "Docs/Readme.md", ".objects/abc/.data/selector.json", "Bot/.settings/Design/x.json", ".tmh/config.json"]) {
       assert.deepEqual(checkPath(p), [], p);
     }
   });
@@ -113,8 +113,14 @@ describe("check-staged rules", () => {
     }
   });
 
+  it("refuses every other name that starts with a dot, also inside a folder of UiPath's own", () => {
+    for (const p of [".agents/skills/fix/SKILL.md", ".codex/config.json", "sub/.gemini/settings.json", ".idea/workspace.xml", ".devcontainer.json", "Bot/.eslintrc.json", ".gitattributes", ".xaml", ".objects/abc/.claude/settings.json", ".objects/.codex/config.json", ".settings/x/.gemini/settings.json"]) {
+      assert.deepEqual(checkPath(p), ["protected path"], p);
+    }
+  });
+
   it("refuses file types outside the allowlist, traversal and odd characters", () => {
-    for (const p of ["run.ps1", "tools/helper.exe", "Makefile", "Main.xaml.sh", ".gitattributes", ".xaml"]) {
+    for (const p of ["run.ps1", "tools/helper.exe", "Makefile", "Main.xaml.sh"]) {
       assert.deepEqual(checkPath(p), ["file type not allowed"], p);
     }
     for (const p of ["Workflows/../../outside.xaml", "./Main.xaml", "a//b.xaml"]) assert.deepEqual(checkPath(p), ["path traversal"], p);

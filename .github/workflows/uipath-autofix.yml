@@ -103,7 +103,8 @@ jobs:
 
       - name: Build triage
         working-directory: toolkit
-        run: npm ci --workspace triage --no-fund --no-audit && npm run build -w triage
+        # The build needs only tsc, so no package gets to run a script of its own in this job.
+        run: npm ci --workspace triage --no-fund --no-audit --ignore-scripts && npm run build -w triage
 
       - name: Install UiPath CLI
         run: bash toolkit/scripts/install-tools.sh

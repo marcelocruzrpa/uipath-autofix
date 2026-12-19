@@ -11,6 +11,7 @@ import { bash, git, hasPython, noBash, posix, tempDir, tempFile, tempRepo, TOOLK
 
 const analyzed = (over = {}, Findings = []) => ({ Result: "Success", Data: { Success: true, Summary: { Critical: 0, Error: 0, Warning: 2, ...over }, Findings } });
 const packed = { Result: "Success", Data: { Success: true } };
+const RULE = { Level: "Error", ErrorCode: "ST-NMG-001", Description: "Variable name is not valid.", FilePath: "C:\\a\\p\\Main.xaml" };
 const BC = { Level: "Error", ErrorCode: "ERROR", Description: "BC30456: 'ParseExactly' is not a member of 'Date'.", FilePath: "C:\\a\\p\\ReadInvoice.xaml" };
 
 describe("build verdict", () => {
@@ -25,6 +26,19 @@ describe("build verdict", () => {
     assert.match(verdict("P", 0, analyzed(), 1, { Result: "Failure", Message: "Pack failed: x" }).text, /Pack failed: x/);
     assert.equal(verdict("P", 0, null, 0, packed).ok, false);
     assert.equal(verdict("P", 0, analyzed(), 0, null).ok, false);
+  });
+  it("passes when the errors were there before the fix, and lists them", () => {
+    const v = verdict("P", 0, analyzed({ Error: 1 }, [RULE]), 0, packed, analyzed({ Error: 1 }, [{ ...RULE, FilePath: "D:\\tmp\\base\\p\\Main.xaml" }]));
+    assert.deepEqual([v.ok, v.text], [true, "P: analyze found no new errors (2 warnings), and the project packs.\nThese errors were there before the fix:\n- Main.xaml: Variable name is not valid. (ST-NMG-001)"]);
+  });
+  it("fails on an error that the fix adds, also when the same error existed once before", () => {
+    const v = verdict("P", 0, analyzed({ Error: 2 }, [RULE, BC]), 0, packed, analyzed({ Error: 1 }, [RULE]));
+    assert.deepEqual([v.ok, v.text], [false, "P: the build failed.\n- ReadInvoice.xaml: BC30456: 'ParseExactly' is not a member of 'Date'."]);
+    assert.equal(verdict("P", 0, analyzed({ Error: 2 }, [RULE, RULE]), 0, packed, analyzed({ Error: 1 }, [RULE])).ok, false);
+  });
+  it("takes an unreadable original for one without errors, and still fails when the pack fails", () => {
+    assert.equal(verdict("P", 0, analyzed({ Error: 1 }, [RULE]), 0, packed, null).ok, false);
+    assert.equal(verdict("P", 0, analyzed({ Error: 1 }, [RULE]), 1, null, analyzed({ Error: 1 }, [RULE])).ok, false);
   });
 });
 
@@ -146,8 +160,11 @@ describe("projects", () => {
 
 const XAML = (label) => `<Activity x:Class="Main" xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"><Sequence DisplayName="${label}" /></Activity>\n`;
 
-/** Run the check on a one-file change, with a `uip` that packs only when FAKE_PACK_OK is 1. */
-function check(path, { packOk = true, project = true, env = {} } = {}) {
+/**
+ * Run the check on a one-file change, with a `uip` that packs only when FAKE_PACK_OK is 1. Its
+ * analyze reports `errors` for the fixed project and `errorsBefore` for the original.
+ */
+function check(path, { packOk = true, project = true, env = {}, errors = [], errorsBefore = [] } = {}) {
   const files = { [path]: XAML("old"), ...(project ? { "P/project.json": "{}\n" } : {}) };
   const repo = tempRepo(files);
   writeFiles(repo, { [path]: XAML("new") });
@@ -155,8 +172,9 @@ function check(path, { packOk = true, project = true, env = {} } = {}) {
   git(repo, ["checkout", "-q", "--", "."]);
   const bin = tempDir();
   writeFileSync(join(bin, "uip"), `#!/usr/bin/env bash
-echo "$2 $3 $(grep -c 'DisplayName="new"' "$3"/*.xaml)" >> "$FAKE_LOG"
-if [[ "$2" == analyze ]]; then echo '${JSON.stringify(analyzed())}'; exit 0; fi
+echo "$2 $3 $(grep -c 'DisplayName="new"' "$3"/*.xaml)" | sed 's# [^ ]*/base/# base/#' >> "$FAKE_LOG"
+if [[ "$2" == analyze && "$3" == */base/* ]]; then echo '${JSON.stringify(analyzed({ Error: errorsBefore.length }, errorsBefore))}'; exit 0; fi
+if [[ "$2" == analyze ]]; then echo '${JSON.stringify(analyzed({ Error: errors.length }, errors))}'; exit 0; fi
 if [[ "$FAKE_PACK_OK" == 1 ]]; then echo '${JSON.stringify(packed)}'; exit 0; fi
 echo '{"Result":"Failure","Message":"Pack failed: [Main.xaml] BC1"}'; exit 1
 `);
@@ -177,6 +195,17 @@ describe("studio-check.sh", { skip: noBash || (hasPython ? false : "python is no
     const r = check("P/Main.xaml", { packOk: false });
     assert.match(r.out, /result=failed/);
     assert.match(r.report, /BC1/);
+  });
+  it("analyzes the original only when the fixed project has errors, and passes the ones that were there", () => {
+    const r = check("P/Main.xaml", { errors: [RULE], errorsBefore: [RULE] });
+    assert.match(r.out, /result=passed/, r.out);
+    assert.match(r.report, /no new errors.*\nThese errors were there before the fix:\n- Main\.xaml: Variable name is not valid/s);
+    assert.deepEqual(r.uip.trim().split("\n"), ["analyze P 1", "analyze base/P 0", "pack P 1"]);
+  });
+  it("fails on an analyzer error that the fix adds", () => {
+    const r = check("P/Main.xaml", { errors: [RULE] });
+    assert.match(r.out, /result=failed/, r.out);
+    assert.match(r.report, /the build failed\.\n- Main\.xaml: Variable name is not valid/);
   });
   it("skips a change outside any project.json", () => {
     const r = check("flow/Main.xaml", { project: false });
