@@ -26,9 +26,9 @@ fi
 
 left="$(missing)"
 if [[ "$left" == *bubblewrap* ]]; then
-  echo "::error title=Claude cannot start::bubblewrap is missing on this runner, so there will be no diagnosis. See docs/SETUP.md, section 5."
+  echo "::error title=Claude cannot start::bubblewrap is missing on this runner, so there will be no diagnosis. See docs/SETUP.md, section Test."
 elif [[ -n "$left" ]]; then
-  echo "::warning title=Claude cannot run commands::socat is missing on this runner, so the diagnosis has only the evidence that was collected before. See docs/SETUP.md, section 5."
+  echo "::warning title=Claude cannot run commands::socat is missing on this runner, so the diagnosis has only the evidence that was collected before. See docs/SETUP.md, section Test."
 else
   echo "sandbox: $(bwrap --version), socat installed"
 fi

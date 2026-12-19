@@ -4,7 +4,7 @@
 # Started by the FaultTriage Maestro flow, which has already decided that this fault needs a
 # code fix and with which model. The input names are the contract with that flow.
 #
-# Repo setup (docs/SETUP.md, step 3): secrets ANTHROPIC_API_KEY, UIPATH_CLIENT_ID,
+# Repo setup (docs/SETUP.md, "Each UiPath project repo"): secrets ANTHROPIC_API_KEY, UIPATH_CLIENT_ID,
 # UIPATH_CLIENT_SECRET; variables UIPATH_TENANT (+ UIPATH_AUTHORITY when not on
 # cloud.uipath.com); Settings → Actions → General → "Allow GitHub Actions to create and
 # approve pull requests", or a PR_TOKEN secret instead.
@@ -36,7 +36,7 @@ on:
       triage_notes:
         description: What the flow's triage found, one finding per line
       pr_branch:
-        description: Branch the flow waits for (fix/<job key>)
+        description: Branch of the pull request (fix/<job key>)
 
 # One run per process at a time; the others wait, up to 100. A second job with the same fault
 # then finds the first one's pull request or issue, instead of paying for its own diagnosis.
@@ -72,7 +72,7 @@ jobs:
       protected_paths: ""
       toolkit_repository: marcelocruzrpa/uipath-autofix
       toolkit_ref: v2
-    # Only what the toolkit needs, not every secret in this repo.
+    # Only what the Action needs, not every secret in this repo.
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       UIPATH_CLIENT_ID: ${{ secrets.UIPATH_CLIENT_ID }}
