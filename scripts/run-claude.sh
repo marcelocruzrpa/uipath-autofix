@@ -30,7 +30,10 @@ DENIED=("Read(~/.uipath/.auth)" "Read(~/.uipath/profiles/**)" "Read(//proc/**)")
 deny_writes() { local p; for p in "$@"; do DENIED+=("Edit($p)" "Write($p)"); done; }
 # What scripts/check-staged.mjs refuses to publish, so the model hears "no" at the edit
 # instead of producing a patch that is rejected later. That check stays the authority.
-PROTECTED=("./.git/**" "./.github/**" "./.autofix/**" "./.claude/**" "./.cursor/**" "./.vscode/**" "./.devcontainer/**")
+# That check refuses every dot-folder but UiPath's own. A rule that general would also stop the
+# diagnosis from writing to .local/, so the usual ones are named.
+PROTECTED=("./.git/**" "./.github/**" "./.autofix/**" "./.claude/**" "./.cursor/**" "./.vscode/**" "./.devcontainer/**"
+  "./.agents/**" "./.codex/**" "./.gemini/**" "./.windsurf/**" "./.idea/**")
 for name in .mcp.json CLAUDE.md AGENTS.md NuGet.Config; do PROTECTED+=("./$name" "./**/$name"); done
 # The project's own list, for example a folder that holds test data.
 while IFS= read -r path; do

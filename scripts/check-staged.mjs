@@ -24,6 +24,13 @@ export const ALLOWED_EXTENSIONS = ["xaml", "cs", "vb", "json", "md", "txt", "con
 export const PROTECTED_DIRS = [".git", ".github", ".local", ".autofix", ".claude", ".cursor", ".vscode", ".devcontainer"];
 
 /**
+ * UiPath's own dot-folders: the Object Repository, project settings, Test Manager and entities.
+ * Every other name that starts with a dot is refused, file or folder: that is where coding
+ * agents, editors and build tools keep their configuration, and a list of them is never complete.
+ */
+export const UIPATH_DOT_DIRS = [".objects", ".settings", ".tmh", ".entities"];
+
+/**
  * File names refused at any depth although their extension is allowed: once merged they
  * instruct coding agents, start MCP servers, redirect package feeds, or run by themselves when
  * Python builds or starts.
@@ -59,6 +66,8 @@ export function checkPath(path, projectProtected = [], kind = null) {
   const segments = path.toLowerCase().split("/");
   if (segments.some((s) => s === "" || s === "." || s === "..")) return ["path traversal"];
   if (segments.some((s) => PROTECTED_DIRS.includes(s))) return ["protected path"];
+  const hidden = segments.findIndex((s) => s.startsWith("."));
+  if (hidden >= 0 && (hidden === segments.length - 1 || !UIPATH_DOT_DIRS.includes(segments[hidden]))) return ["protected path"];
   const name = segments.at(-1);
   if (PROTECTED_FILES.includes(name)) return ["protected path"];
   const lower = segments.join("/");
