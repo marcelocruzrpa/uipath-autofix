@@ -6,8 +6,9 @@
 #
 # - RPA projects are built (analyze, then pack). `uip rpa` downloads a headless Studio, so no
 #   Studio installation is needed, but it needs a Windows runner.
-# - Every other kind is validated. A project can carry validation errors and still run, so
-#   the original is validated too and only errors that the fix adds count.
+# - Every other kind is validated.
+# - A project can carry analyzer or validation errors and still run, so the original is checked
+#   too and only errors that the fix adds count.
 # `skipped` means that no changed file belongs to a UiPath project.
 set -uo pipefail
 PATCH="${1:?usage: studio-check.sh <patch> <report>}"
@@ -84,9 +85,16 @@ while IFS=$'\t' read -r kind root; do
       # Packing into the project folder is refused by uip, so the package goes to a temp folder.
       uip rpa analyze "$root" --output json > "$OUT/$n-analyze.json" 2> "$OUT/$n-analyze.log" < /dev/null
       analyze=$?
+      # The original is analyzed only when the fixed project has errors: most projects have none,
+      # and the analysis takes time.
+      base=()
+      if grep -qiE '"Level"[[:space:]]*:[[:space:]]*"(error|critical)"' "$OUT/$n-analyze.json"; then
+        uip rpa analyze "$OUT/base/$root" --output json > "$OUT/$n-base.json" 2> "$OUT/$n-base.log" < /dev/null
+        base=("$OUT/$n-base.json")
+      fi
       uip rpa pack "$root" "$OUT/$n-pack" --package-version 0.0.0-autofix --output json > "$OUT/$n-pack.json" 2> "$OUT/$n-pack.log" < /dev/null
       pack=$?
-      node "$TOOLKIT_DIR/scripts/studio-verdict.mjs" rpa "$root" "$analyze" "$OUT/$n-analyze.json" "$pack" "$OUT/$n-pack.json" >> "$REPORT" || result=failed ;;
+      node "$TOOLKIT_DIR/scripts/studio-verdict.mjs" rpa "$root" "$analyze" "$OUT/$n-analyze.json" "$pack" "$OUT/$n-pack.json" "${base[@]}" >> "$REPORT" || result=failed ;;
     agent|inline-agent|flow|bpmn|case|api|python)
       files="$(targets "$kind" "$root")"
       if [[ -z "$files" ]]; then echo "$root ($kind): the project file is missing." >> "$REPORT"; result=failed; continue; fi

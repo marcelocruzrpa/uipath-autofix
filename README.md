@@ -45,7 +45,7 @@ The flow reads only the artifact's name. `<n>` is the number of the pull request
 - **An RPA build proves that the project compiles. Validation is weaker:** it checks structure and syntax, not whether a prompt or a rule is right. Nothing runs the process in CI, so the code reviewer has to judge the behaviour.
 - Files outside the UiPath project folders get no project check. When a fix changes only such files, its pull request says "Not checked".
 - A Maestro project or an API workflow that needs a new step or a new connection gets an issue that describes the change.
-- A project may already have validation errors. Only errors that the fix adds count, and the pull request lists the old ones.
+- A project may already have analyzer or validation errors. Only errors that the fix adds count, and the pull request lists the old ones. An RPA project must still pack.
 - Coded apps and JavaScript functions get a diagnosis in an issue. Building them would run package scripts.
 
 ## How it works
