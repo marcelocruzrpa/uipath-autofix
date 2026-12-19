@@ -62,7 +62,12 @@ case "$PHASE" in
     DENIED+=("Bash(uip login *)" "Bash(uip logout *)" "Bash(git *)" "Bash(uip or * --export*)"
       "Bash(uip * --destination*)" "Bash(uip * -d*)" "Bash(uip * --output-dir*)" "Bash(uip * --log-file*)"
       # These two take the path in --output as well, which every command has for its format.
-      "Bash(uip or *attachments*download*)" "Bash(uip or *healing-data*)")
+      "Bash(uip or *attachments*download*)" "Bash(uip or *healing-data*)"
+      # tee and mkdir take more than one path, and the allow rules above only look at the first.
+      # Claude Code refuses a path outside the checkout by itself, and applies the Edit rules below
+      # to these commands too. These rules keep the rest of the checkout out of reach as well.
+      "Bash(tee .local/investigations/* *)" "Bash(tee -a .local/investigations/* *)"
+      "Bash(mkdir -p .local/investigations* *)" "Bash(tee *..*)" "Bash(mkdir *..*)")
     deny_writes "${PROTECTED[@]}"
     SCHEMA="$TOOLKIT_DIR/schemas/diagnosis.schema.json"
     ;;

@@ -43,6 +43,14 @@ describe("run-claude.sh", { skip: noBash }, () => {
     assert.ok(phase("fix").denied.includes("Bash"), "no shell at all in the fix phase");
   });
 
+  it("lets tee and mkdir write under .local/investigations only", () => {
+    const { denied, code, out } = phase("diagnose");
+    assert.equal(code, 0, out);
+    for (const rule of ["tee .local/investigations/* *", "tee -a .local/investigations/* *", "mkdir -p .local/investigations* *", "tee *..*", "mkdir *..*"]) {
+      assert.ok(denied.includes(`Bash(${rule})`), rule);
+    }
+  });
+
   it("passes the effort on in every phase", () => {
     for (const name of ["diagnose", "fix", "repair"]) {
       const { args, code, out } = phase(name);

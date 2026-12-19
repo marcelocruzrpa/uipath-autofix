@@ -28,7 +28,7 @@ Fault data goes to these places. Decide whether that is acceptable for a process
   - Prompts are rendered in Node, never through the shell.
 - **UiPath access is read-only.** The External Application has read-only scopes, so the `uip` commands that the model may run cannot change Orchestrator. Those scopes are what bound the `uip` token: the model's file rules discourage reading the token file, but they are not an OS sandbox.
 - **Claude runs in a job with no write token** and a credential-less checkout.
-  - Its tools are an explicit allowlist (`--permission-mode dontAsk`). The only shell commands are `uip or` (Orchestrator) commands except `--export`, `uip traces spans get`, `uip docsai ask`, and `tee`/`mkdir` under `.local/investigations/`. The fix and repair phases have no shell at all.
+  - Its tools are an explicit allowlist (`--permission-mode dontAsk`). The only shell commands are `uip or` (Orchestrator) commands except `--export`, `uip traces spans get`, `uip docsai ask`, and `tee`/`mkdir` under `.local/investigations/`. A second path and a path with `..` are refused for those two. The fix and repair phases have no shell at all.
   - The allowlist in `scripts/run-claude.sh` is narrow on purpose. Widen it only for one specific read-only command that the diagnosis needs. Do not add wildcards for `find`, `grep`, `jq` or `uip` as a whole: `find -exec` runs anything, and `uip` also installs packages and runs local code.
   - File edits are confined to the checkout, and most of the paths that `publish` refuses are already denied at the edit.
   - Settings committed in the project repo are not loaded (`--setting-sources user`), and `ANTHROPIC_API_KEY` is stripped from the environment of the commands Claude runs (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`).
