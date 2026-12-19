@@ -114,7 +114,7 @@ describe("check-staged rules", () => {
   });
 
   it("refuses every other name that starts with a dot, also inside a folder of UiPath's own", () => {
-    for (const p of [".agents/skills/fix/SKILL.md", ".codex/config.json", "sub/.gemini/settings.json", ".idea/workspace.xml", ".devcontainer.json", "Bot/.eslintrc.json", ".gitattributes", ".xaml", ".objects/abc/.claude/settings.json"]) {
+    for (const p of [".agents/skills/fix/SKILL.md", ".codex/config.json", "sub/.gemini/settings.json", ".idea/workspace.xml", ".devcontainer.json", "Bot/.eslintrc.json", ".gitattributes", ".xaml", ".objects/abc/.claude/settings.json", ".objects/.codex/config.json", ".settings/x/.gemini/settings.json"]) {
       assert.deepEqual(checkPath(p), ["protected path"], p);
     }
   });
