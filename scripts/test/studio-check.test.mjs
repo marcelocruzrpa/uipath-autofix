@@ -115,6 +115,27 @@ describe("script syntax", () => {
     const dir = tempDir();
     for (const kind of ["flow", "python"]) assert.deepEqual(extraChecks(kind, dir), []);
     for (const kind of ["agent", "api", "bpmn", "case"]) assert.equal(extraChecks(kind, dir).length, 1, kind);
+    assert.deepEqual(extraChecks("flow", join(dir, "missing")), ["the project folder cannot be read"]);
+  });
+  it("parses the expressions of each flow in the folder, but not the copied node types or a script", () => {
+    const flow = (url) => ({
+      nodes: [{ id: "call", type: "core.action.http.v2", inputs: { url, script: "not parsed here {" }, model: { expansion: { edges: [{ data: { conditionExpression: "=js:vars.call.error" } }] } } }],
+      subflows: { s: { nodes: [{ id: "inner", inputs: { when: "=js:$vars.a ||" } }] } },
+      definitions: [{ nodeType: "core.action.http.v2", model: { expansion: { edges: [{ data: { conditionExpression: "=js:vars.{nodeId}.error" } }] } } }],
+      variables: { text: "${ not an API workflow" },
+    });
+    const dir = tempDir();
+    writeFiles(dir, { "A.flow": JSON.stringify(flow("=js:`/repos/${$vars.repo}` +")), "notes.txt": "=js:(" });
+    assert.deepEqual(
+      extraChecks("flow", dir).map((p) => p.replace(/ error: .*/, " error")),
+      ["A.flow: /nodes[call]/inputs/url: expression has a JavaScript syntax error", "A.flow: /subflows/s/nodes[inner]/inputs/when: expression has a JavaScript syntax error"],
+    );
+    writeFiles(dir, { "A.flow": JSON.stringify(flow("=js:`/repos/${$vars.repo}`")), "B.flow": "{" });
+    assert.deepEqual(extraChecks("flow", dir).map((p) => p.replace(/ error: .*/, " error")), ["A.flow: /subflows/s/nodes[inner]/inputs/when: expression has a JavaScript syntax error", "B.flow cannot be read"]);
+  });
+  it("names a node by its id, so that an error that was there before keeps its text when a node is added", () => {
+    const nodes = (...ids) => ({ nodes: ids.map((id) => ({ id, inputs: { c: id === "old" ? "=js:(" : "=js:1" } })) });
+    assert.deepEqual(scriptProblems(nodes("old"), "", true), scriptProblems(nodes("new", "old"), "", true));
   });
   it("reads BPMN attributes and text, with their escapes", () => {
     assert.deepEqual(xmlScriptProblems('<a b="=js:$vars.x &gt; 1 &amp;&amp; $vars.y === &quot;z&quot;">=js:$vars.t</a>'), []);
@@ -172,9 +193,13 @@ function check(path, { packOk = true, project = true, env = {}, errors = [], err
   git(repo, ["checkout", "-q", "--", "."]);
   const bin = tempDir();
   writeFileSync(join(bin, "uip"), `#!/usr/bin/env bash
-echo "$2 $3 $(grep -c 'DisplayName="new"' "$3"/*.xaml)" | sed 's# [^ ]*/base/# base/#' >> "$FAKE_LOG"
+skip=""; [[ " $* " == *" --skip-analyze "* ]] && skip=" --skip-analyze"
+echo "$2 $3 $(grep -c 'DisplayName="new"' "$3"/*.xaml)$skip" | sed 's# [^ ]*/base/# base/#' >> "$FAKE_LOG"
 if [[ "$2" == analyze && "$3" == */base/* ]]; then echo '${JSON.stringify(analyzed({ Error: errorsBefore.length }, errorsBefore))}'; exit 0; fi
 if [[ "$2" == analyze ]]; then echo '${JSON.stringify(analyzed({ Error: errors.length }, errors))}'; exit 0; fi
+# Like uip, a pack that analyzes fails on the analyzer's errors, also those that were there before.
+if [[ -z "$skip" && ${errors.length} -gt 0 ]]; then echo '{"Result":"Failure","Message":"Pack failed: the analyzer found errors"}'; exit 1; fi
+[[ -d "$4" ]] || { echo '{"Result":"Failure","Message":"Pack failed: no output folder"}'; exit 1; }
 if [[ "$FAKE_PACK_OK" == 1 ]]; then echo '${JSON.stringify(packed)}'; exit 0; fi
 echo '{"Result":"Failure","Message":"Pack failed: [Main.xaml] BC1"}'; exit 1
 `);
@@ -189,7 +214,7 @@ describe("studio-check.sh", { skip: noBash || (hasPython ? false : "python is no
   it("builds the fixed files, not the original ones", () => {
     const r = check("P/Main.xaml");
     assert.match(r.out, /result=passed/, r.out);
-    assert.deepEqual(r.uip.trim().split("\n"), ["analyze P 1", "pack P 1"]);
+    assert.deepEqual(r.uip.trim().split("\n"), ["analyze P 1", "pack P 1 --skip-analyze"]);
   });
   it("fails when the project does not pack", () => {
     const r = check("P/Main.xaml", { packOk: false });
@@ -200,7 +225,7 @@ describe("studio-check.sh", { skip: noBash || (hasPython ? false : "python is no
     const r = check("P/Main.xaml", { errors: [RULE], errorsBefore: [RULE] });
     assert.match(r.out, /result=passed/, r.out);
     assert.match(r.report, /no new errors.*\nThese errors were there before the fix:\n- Main\.xaml: Variable name is not valid/s);
-    assert.deepEqual(r.uip.trim().split("\n"), ["analyze P 1", "analyze base/P 0", "pack P 1"]);
+    assert.deepEqual(r.uip.trim().split("\n"), ["analyze P 1", "analyze base/P 0", "pack P 1 --skip-analyze"]);
   });
   it("fails on an analyzer error that the fix adds", () => {
     const r = check("P/Main.xaml", { errors: [RULE] });
@@ -252,6 +277,20 @@ echo '{"Result":"Success"}'
     assert.match(run(agent("1", "a"), agent("1", "b")), /result=passed/);
     assert.match(run(agent("1", "a"), agent("1", "b", "a")), /contentTokens does not match content\nresult=failed/);
   });
+});
+
+it("calls a fix to a project without a check unsupported, so that no repair is tried, also next to one that passes", { skip: noBash }, () => {
+  const repo = tempRepo({ "App/project.uiproj": '{"ProjectType":"AppV2"}\n', "App/app.json": "{}\n", "W/project.uiproj": '{"ProjectType":"Api"}\n', "W/Workflow.json": '{"a":1}\n' });
+  writeFiles(repo, { "App/app.json": '{"a":2}\n', "W/Workflow.json": '{"a":2}\n' });
+  const patch = tempFile("fix.patch", git(repo, ["diff", "--binary"]));
+  git(repo, ["checkout", "-q", "--", "."]);
+  const bin = tempDir();
+  writeFileSync(join(bin, "uip"), `#!/usr/bin/env bash\necho '{"Result":"Success"}'\n`);
+  chmodSync(join(bin, "uip"), 0o755);
+  const r = bash("studio-check.sh", [patch, join(tempDir(), "r.txt")], { cwd: repo, path: bin, env: { TOOLKIT_DIR: TOOLKIT, GITHUB_OUTPUT: "", GITHUB_STEP_SUMMARY: "", PROTECTED_PATHS: "" } });
+  assert.match(r.out, /App: there is no check for this type of project/);
+  assert.match(r.out, /W\/Workflow\.json \(api\): validation found no errors/);
+  assert.match(r.out, /result=unsupported\n$/);
 });
 
 it("validates every BPMN file of a project, and an API workflow under its own file name", { skip: noBash }, () => {

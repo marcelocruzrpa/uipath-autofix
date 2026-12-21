@@ -36,7 +36,7 @@ The flow reads only the artifact's name. `<n>` is the number of the pull request
 |---|---|---|
 | RPA: XAML and coded workflows | Workflows and code | Analyze and pack, on Windows |
 | Low-code agent | Prompts, settings, schemas and resources | `uip agent validate` |
-| Maestro flow | Scripts, expressions and inputs of existing nodes | `uip maestro flow validate` |
+| Maestro flow | Scripts, expressions and inputs of existing nodes | `uip maestro flow validate`, and the expressions are parsed |
 | Maestro BPMN process | Conditions, expressions and inputs of existing elements | `uip maestro bpmn validate` |
 | Maestro case | Conditions, expressions and inputs of existing stages and tasks | `uip maestro case validate` |
 | API workflow | Scripts, expressions and inputs of existing activities | `uip api-workflow validate`, and the scripts are parsed |
@@ -46,7 +46,7 @@ The flow reads only the artifact's name. `<n>` is the number of the pull request
 - Files outside the UiPath project folders get no project check. When a fix changes only such files, its pull request says "Not checked".
 - A Maestro project or an API workflow that needs a new step or a new connection gets an issue that describes the change.
 - A project may already have analyzer or validation errors. Only errors that the fix adds count, and the pull request lists the old ones. An RPA project must still pack.
-- Coded apps and JavaScript functions get a diagnosis in an issue. Building them would run package scripts.
+- Coded apps and JavaScript functions get a diagnosis in an issue. Building them would run package scripts. In a repository that holds only such projects, no fix is tried.
 
 ## How it works
 
@@ -76,7 +76,7 @@ Full steps and the settings of each project: [docs/SETUP.md](docs/SETUP.md).
 
 - **Robots must not log personal data, keys or passwords.** Error texts and logs go to Claude and GitHub as they are, also into the run log. If a robot logs such data, fix the automation: everyone who can read its logs in Orchestrator sees it too.
 - What the flow sends is untrusted input. Claude has an explicit tool allowlist, and UiPath access is read-only.
-- The values of arguments are left out of the evidence. What Claude writes is filtered for personal data and known keys and tokens, but this is pattern matching, so it can miss things.
+- The values of arguments are left out of the evidence. What Claude writes is filtered for known keys and tokens. Personal data is not hidden: when a robot logs it, the diagnosis says where, so that the logging gets fixed.
 - Keep project repos private: their run logs, artifacts and issues hold fault data.
 
 Details: [docs/SECURITY.md](docs/SECURITY.md).

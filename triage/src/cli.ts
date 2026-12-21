@@ -9,7 +9,7 @@ import { deriveFacts, faultInfo } from "./facts.js";
 import { faultSignature } from "./signature.js";
 import { renderSummary } from "./summary.js";
 
-const USAGE = `triage --evidence <raw dir> --project <repo dir> --action fix|investigate --model sonnet|opus [--out decision.json]
+const USAGE = `triage --evidence <raw dir> --project <repo dir> --action fix|investigate --model sonnet|opus [--project-kinds <kind,...>] [--out decision.json]
 triage --evidence <raw dir> --print-signature`;
 
 /** GitHub Actions output: single-line values only, which is all we emit. */
@@ -38,6 +38,7 @@ function main() {
       project: { type: "string" },
       action: { type: "string" },
       model: { type: "string" },
+      "project-kinds": { type: "string" },
       out: { type: "string" },
       "print-signature": { type: "boolean", default: false },
       help: { type: "boolean", default: false },
@@ -57,7 +58,9 @@ function main() {
     return;
   }
 
-  const facts = deriveFacts(evidence, scanRepo(values.project), new Date());
+  // From scripts/projects.mjs, which decides which kinds have a check. One kind per line or comma.
+  const kinds = values["project-kinds"]?.split(/[\s,]+/).filter(Boolean);
+  const facts = { ...deriveFacts(evidence, scanRepo(values.project), new Date()), ...(kinds ? { project_kinds: [...new Set(kinds)].sort() } : {}) };
   const decision = decide({ action: parseAction(values.action), tier: tierOf(values.model) }, facts, loadModels());
   // The thread lookup and the PR/issue marker depend on the signature.
   const signature = context.signature ?? "";

@@ -10,6 +10,11 @@ export interface FaultFacts {
   referenced_workflows_found_in_repo: boolean | null;
   /** Whether the checkout holds a UiPath project at all (RPA, agent, flow, ...). */
   project_found: boolean;
+  /**
+   * The kinds of the projects in the checkout, as scripts/projects.mjs names them: "unsupported"
+   * for one without a check. Absent when the caller did not list them.
+   */
+  project_kinds?: string[];
   /** The error names at least one .xaml workflow and none of them is in this checkout. */
   workflow_missing_from_repo: boolean;
   /** The display name the error text leads with, when it names an activity in this repo. */

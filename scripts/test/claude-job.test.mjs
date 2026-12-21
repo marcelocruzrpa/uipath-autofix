@@ -51,6 +51,16 @@ describe("run-claude.sh", { skip: noBash }, () => {
     }
   });
 
+  it("stops the edit of each file that the publish check refuses, in every phase", async () => {
+    const { PROTECTED_FILES } = await import("../check-staged.mjs");
+    for (const name of ["diagnose", "fix", "repair"]) {
+      const { denied, code, out } = phase(name);
+      assert.equal(code, 0, out);
+      const edits = new Set(denied.filter((r) => r.startsWith("Edit(./**/")).map((r) => r.slice("Edit(./**/".length, -1).toLowerCase()));
+      for (const file of PROTECTED_FILES) assert.ok(edits.has(file), `${name}: ${file}`);
+    }
+  });
+
   it("passes the effort on in every phase", () => {
     for (const name of ["diagnose", "fix", "repair"]) {
       const { args, code, out } = phase(name);
