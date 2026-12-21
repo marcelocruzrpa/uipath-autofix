@@ -11,13 +11,11 @@ import { bash, fakeGh, noBash, posix, tempDir, tempFile, writeFiles } from "./he
 const JOB = "a1000000-0000-4000-8000-000000000001";
 
 describe("redaction", () => {
-  it("removes personal data from published text and keeps what explains the fault", () => {
-    const s = `Record 7 of 7: jo.berg@example.com, card 4111 1111 1111 1111, +351 912 345 678, IBAN PT50000201231234567890154, job ${JOB}, timeout 30000 ms, 2026-12-10`;
-    assert.equal(redact(s), `Record 7 of 7: [EMAIL], card [CARD], [PHONE], IBAN [IBAN], job ${JOB}, timeout 30000 ms, 2026-12-10`);
-  });
-
-  it("still finds an e-mail address after text() has defused the mention", () => {
-    assert.equal(redact(text("to jo@example.com now")), "to [EMAIL] now");
+  it("removes credentials from published text, and leaves what a robot logged as it is", () => {
+    assert.equal(redact(`key sk-ant-${"x".repeat(20)}, UIPATH_CLIENT_SECRET=abc`), "key [REDACTED_ANTHROPIC_KEY], UIPATH_CLIENT_SECRET=[REDACTED]");
+    // Personal data in a log is a fault of the automation, which the diagnosis names: hiding it would hide that.
+    const logged = `Record 7 of 7: jo.berg@example.com, card 4111 1111 1111 1111, job ${JOB}, at 1766275200001`;
+    assert.equal(redact(logged), logged);
   });
 
   it("breaks mentions, also as an entity, and links to issues, without a visible change", () => {

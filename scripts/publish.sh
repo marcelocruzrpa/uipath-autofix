@@ -3,8 +3,8 @@
 # thread that already tracks this fault signature. cwd = project checkout.
 #   env: GH_TOKEN, TOOLKIT_DIR, SIGNATURE, JOB_KEY, PROCESS_KEY, ACTION, TIER,
 #        HAS_PATCH, VALIDATION, RUN_URL, BASE_BRANCH
-#        STUDIO       passed | failed | skipped, from the project check; anything else means it
-#                     did not finish, and then there is no pull request
+#        STUDIO       passed | failed | skipped | unsupported, from the project check; anything
+#                     else means it did not finish. Only passed and skipped make a pull request
 #        PR_BRANCH    branch name the caller waits for (fix/... or autofix/...); optional
 #        DRAFT_PR     true to open pull requests as drafts
 #        CLAUDE_RESULT  result of the job that ran Claude; cancelled means it reached its time limit

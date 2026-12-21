@@ -2,14 +2,15 @@
 # Apply the fix to a clean checkout and run UiPath's own check on every project it touches.
 #   usage: studio-check.sh <patch> <report>      cwd = the repository
 #   env:   TOOLKIT_DIR, PROTECTED_PATHS, RPA_ON_ANY_OS (tests only)
-#   GITHUB_OUTPUT: result=passed|failed|skipped
+#   GITHUB_OUTPUT: result=passed|failed|skipped|unsupported
 #
 # - RPA projects are built (analyze, then pack). `uip rpa` downloads a headless Studio, so no
 #   Studio installation is needed, but it needs a Windows runner.
 # - Every other kind is validated.
 # - A project can carry analyzer or validation errors and still run, so the original is checked
 #   too and only errors that the fix adds count.
-# `skipped` means that no changed file belongs to a UiPath project.
+# `skipped` means that no changed file belongs to a UiPath project. `unsupported` means that the
+# fix changes a project of a type that has no check here: no repair can make that pass.
 set -uo pipefail
 PATCH="${1:?usage: studio-check.sh <patch> <report>}"
 REPORT="${2:?usage: studio-check.sh <patch> <report>}"
@@ -92,7 +93,10 @@ while IFS=$'\t' read -r kind root; do
         uip rpa analyze "$OUT/base/$root" --output json > "$OUT/$n-base.json" 2> "$OUT/$n-base.log" < /dev/null
         base=("$OUT/$n-base.json")
       fi
-      uip rpa pack "$root" "$OUT/$n-pack" --package-version 0.0.0-autofix --output json > "$OUT/$n-pack.json" 2> "$OUT/$n-pack.log" < /dev/null
+      # Pack would run the analyzer again and fail on errors that were there before the fix, which
+      # the verdict lets through: analyze above has judged the project already.
+      mkdir -p "$OUT/$n-pack"
+      uip rpa pack "$root" "$OUT/$n-pack" --skip-analyze --package-version 0.0.0-autofix --output json > "$OUT/$n-pack.json" 2> "$OUT/$n-pack.log" < /dev/null
       pack=$?
       node "$TOOLKIT_DIR/scripts/studio-verdict.mjs" rpa "$root" "$analyze" "$OUT/$n-analyze.json" "$pack" "$OUT/$n-pack.json" "${base[@]}" >> "$REPORT" || result=failed ;;
     agent|inline-agent|flow|bpmn|case|api|python)
@@ -106,7 +110,8 @@ while IFS=$'\t' read -r kind root; do
         node "$TOOLKIT_DIR/scripts/studio-verdict.mjs" "$kind" "$path" "$OUT/$n-before" "$OUT/$n-after" >> "$REPORT" || result=failed
       done <<< "$files" ;;
     *)
-      echo "$root: there is no check for this type of project, so a fix cannot be proposed." >> "$REPORT"; result=failed ;;
+      echo "$root: there is no check for this type of project, so a fix cannot be proposed." >> "$REPORT"; unsupported=true ;;
   esac
 done <<< "$projects"
+if [[ "${unsupported:-}" == true ]]; then finish unsupported; fi
 finish "$result"

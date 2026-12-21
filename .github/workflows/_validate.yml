@@ -21,7 +21,7 @@ on:
       UIPATH_CLIENT_SECRET: { required: false }
     outputs:
       result:
-        description: passed, failed or skipped; empty when the check did not finish
+        description: passed, failed, skipped or unsupported; empty when the check did not finish
         value: ${{ jobs.studio.outputs.result }}
 
 permissions: {}

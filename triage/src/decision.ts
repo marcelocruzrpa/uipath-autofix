@@ -43,9 +43,15 @@ export function tierOf(model: string | undefined): Tier {
  * The FaultTriage flow decides what to do and with which model. What is left to check here is
  * the one thing the flow cannot see: whether the source to fix is in this repository.
  */
-export function decide(wanted: { action: Action; tier: Tier }, facts: Pick<FaultFacts, "project_found" | "workflow_missing_from_repo">, models: Models): Decision {
+export function decide(
+  wanted: { action: Action; tier: Tier },
+  facts: Pick<FaultFacts, "project_found" | "workflow_missing_from_repo" | "project_kinds">,
+  models: Models,
+): Decision {
   let changed: string | null = null;
   if (wanted.action === "fix" && !facts.project_found) changed = "this repository holds no UiPath project, so there is nothing to fix here";
+  else if (wanted.action === "fix" && facts.project_kinds && !facts.project_kinds.some((k) => k !== "unsupported"))
+    changed = "this repository holds no UiPath project of a type that this Action can check, so no fix could be proposed";
   else if (wanted.action === "fix" && facts.workflow_missing_from_repo) changed = "the workflow the error names is not in this repository";
   const action = changed ? "investigate" : wanted.action;
   const m = models[wanted.tier];

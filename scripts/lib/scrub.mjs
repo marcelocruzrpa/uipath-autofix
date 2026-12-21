@@ -35,6 +35,11 @@ export const text = (s) =>
 /** For a value wrapped in a `code span`: one line, and unable to close the span. */
 export const code = (s) => text(s).replace(/`/g, "'").replace(/\s+/g, " ").trim() || "?";
 
+/**
+ * The secrets of this Action and of the services it calls. A model that read hostile logs may try
+ * to write them into a thread, and a fix must not add one to the source. Personal data that a robot
+ * logs is not hidden: that is a fault of the automation, and the diagnosis names it.
+ */
 const CREDENTIALS = [
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, "[REDACTED_JWT]"],
   [/\bsk-ant-[A-Za-z0-9_-]{10,}/g, "[REDACTED_ANTHROPIC_KEY]"],
@@ -45,46 +50,15 @@ const CREDENTIALS = [
   ],
 ];
 
-const GUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
-
-/**
- * Personal data that Claude may quote: it can read the arguments of a job in Orchestrator itself.
- * Each pattern is high-precision on purpose: over-redaction destroys the diagnosis. Phone
- * numbers without an international prefix are left alone, because they look like timeouts,
- * row counts and error codes.
- */
-const PERSONAL = [
-  // `text()` may already have put a zero-width space after the "@".
-  [new RegExp(`[A-Za-z0-9._%+-]+@${ZWSP}?[A-Za-z0-9.-]+\\.[A-Za-z]{2,}`, "g"), "[EMAIL]"],
-  [/\b\d{3}-\d{2}-\d{4}\b/g, "[NATIONAL-ID]"],
-  [/\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/g, "[IBAN]"],
-  [/\b\d(?:[ -]?\d){12,18}\b/g, "[CARD]"],
-  [/\+\d[\d ().-]{7,14}\d/g, "[PHONE]"],
-];
-
-/** Replace personal data in free text. GUIDs (job, folder and trace keys) are kept. */
-export function redactPersonal(s) {
-  const guids = [];
-  let out = String(s ?? "").replace(GUID, (g) => `\u0000G${guids.push(g) - 1}\u0000`);
-  for (const [pattern, replacement] of PERSONAL) out = out.replace(pattern, replacement);
-  return out.replace(/\u0000G(\d+)\u0000/g, (_, i) => guids[Number(i)] ?? "");
-}
-
-function redactCredentials(s) {
+/** Replace what looks like a credential, before the text leaves the runner (possibly to a public repo). */
+export function redact(s) {
   let out = String(s ?? "");
   for (const [pattern, replacement] of CREDENTIALS) out = out.replace(pattern, replacement);
   return out;
 }
 
-/**
- * Defense in depth: the text is published (possibly to a public repo) and part of it was
- * written by a model that read untrusted robot logs. Strip anything that looks like a
- * credential or personal data before it leaves the runner.
- */
-export const redact = (s) => redactPersonal(redactCredentials(s));
-
-/** True when the text holds something that looks like a credential. Personal data does not count: a fix may touch a test e-mail address. */
-export const hasCredential = (s) => redactCredentials(s) !== String(s ?? "");
+/** True when the text holds something that looks like a credential. */
+export const hasCredential = (s) => redact(s) !== String(s ?? "");
 
 /**
  * One plain-text line for a PR or issue title and a commit subject. Titles are not

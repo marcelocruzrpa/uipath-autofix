@@ -34,7 +34,10 @@ deny_writes() { local p; for p in "$@"; do DENIED+=("Edit($p)" "Write($p)"); don
 # diagnosis from writing to .local/, so the usual ones are named.
 PROTECTED=("./.git/**" "./.github/**" "./.autofix/**" "./.claude/**" "./.cursor/**" "./.vscode/**" "./.devcontainer/**"
   "./.agents/**" "./.codex/**" "./.gemini/**" "./.windsurf/**" "./.idea/**")
-for name in .mcp.json CLAUDE.md AGENTS.md NuGet.Config; do PROTECTED+=("./$name" "./**/$name"); done
+# The files that check refuses at any depth (PROTECTED_FILES), as they are usually spelled.
+for name in .mcp.json CLAUDE.md CLAUDE.local.md AGENTS.md GEMINI.md NuGet.Config nuget.config setup.py sitecustomize.py usercustomize.py; do
+  PROTECTED+=("./$name" "./**/$name")
+done
 # The project's own list, for example a folder that holds test data.
 while IFS= read -r path; do
   path="${path%$'\r'}"; path="${path#./}"; path="${path#/}"; path="${path%/}"
@@ -57,7 +60,7 @@ case "$PHASE" in
     # them. tee and mkdir are what the skill uses to save raw captures.
     ALLOWED=(Skill Read Glob Grep TaskCreate TaskUpdate TaskList Agent
       "Edit(./.local/**)" "Write(./.local/**)"
-      "Bash(uip or *)" "Bash(uip traces spans get *)" "Bash(uip docsai ask *)"
+      "Bash(uip or *)" "Bash(uip traces spans get *)"
       "Bash(tee .local/investigations/*)" "Bash(tee -a .local/investigations/*)"
       "Bash(mkdir -p .local/investigations*)")
     # --export has a quota of 100 a day. It and the options after it write a file to any path, and the

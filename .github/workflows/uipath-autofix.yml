@@ -127,15 +127,24 @@ jobs:
           TRIAGE_CLI: toolkit/triage/dist/src/cli.js
           PROJECT_DIR: project
 
+      # The kinds of project tell a repository whose projects have no check, where a fix is paid
+      # for and can never become a pull request. A failed listing leaves the decision as it was.
       - name: Take over the flow's decision
         id: decide
-        run: >-
-          node toolkit/triage/dist/src/cli.js
-          --evidence project/.local/investigations/raw
-          --project project
-          --out project/.autofix/decision.json
-          --action "$DECIDED_ACTION"
-          --model "$DECIDED_MODEL"
+        run: |
+          kinds=()
+          if listed="$(node toolkit/scripts/projects.mjs --all project)"; then
+            kinds=(--project-kinds "$(cut -f1 <<< "$listed")")
+          else
+            echo "::warning::The projects in the repository could not be listed"
+          fi
+          node toolkit/triage/dist/src/cli.js \
+            --evidence project/.local/investigations/raw \
+            --project project \
+            --out project/.autofix/decision.json \
+            --action "$DECIDED_ACTION" \
+            --model "$DECIDED_MODEL" \
+            "${kinds[@]}"
         env:
           DECIDED_ACTION: ${{ inputs.decided_action }}
           DECIDED_MODEL: ${{ inputs.decided_model }}
@@ -329,7 +338,8 @@ jobs:
       UIPATH_CLIENT_SECRET: ${{ secrets.UIPATH_CLIENT_SECRET }}
 
   # One attempt, so a wrong diagnosis cannot spend the budget in a loop. Like the fix phase,
-  # it has no shell, no UiPath login and no write token.
+  # it has no shell, no UiPath login and no write token. Not for `unsupported`: no repair passes a
+  # check that does not exist.
   repair:
     name: Claude ${{ needs.triage.outputs.tier }} · repair
     needs: [triage, validate]
@@ -472,9 +482,15 @@ jobs:
       - name: Restore autofix artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
-        with:
-          name: ${{ needs.repair.outputs.has_patch == 'true' && 'autofix-repaired' || 'autofix' }}
-          path: autofix-in
+        with: { name: autofix, path: autofix-in }
+
+      # Whenever the repair ran, also without a patch or past its time limit: its cost and its
+      # answer belong in the body. Its files replace those of the fix that it started from.
+      - name: Restore the repair
+        if: needs.repair.result != 'skipped'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with: { name: autofix-repaired, path: repaired-in }
 
       # From the Windows job, not from the job that hosts the model. Still quoted compiler
       # output about model-written code, so it is scrubbed when it is rendered.
@@ -487,9 +503,17 @@ jobs:
           path: studio-in
 
       - name: Accept the expected files and verify the triage decision
-        run: bash toolkit/scripts/accept-artifacts.sh autofix-in project/.autofix
+        # After a repair, only its patch may become a pull request: the first one failed the check.
+        # So a repair artifact that did not arrive leaves no patch at all.
+        run: |
+          bash toolkit/scripts/accept-artifacts.sh autofix-in project/.autofix
+          if [[ "$REPAIRED" == true ]]; then
+            rm -f -- project/.autofix/fix.patch
+            if [[ -d repaired-in ]]; then bash toolkit/scripts/accept-artifacts.sh repaired-in project/.autofix; fi
+          fi
         env:
           DECISION_SHA256: ${{ needs.triage.outputs.decision_sha256 }}
+          REPAIRED: ${{ needs.repair.result != 'skipped' }}
 
       - name: Take over the check report
         run: if [[ -f studio-in/studio.txt && ! -L studio-in/studio.txt ]]; then cp -- studio-in/studio.txt project/.autofix/studio.txt; fi

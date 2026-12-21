@@ -8,7 +8,7 @@
 //     diagnosis-summary    Markdown for the Actions run summary
 //   env:   SIGNATURE, RUN_URL, JOB_KEY, PROCESS_KEY, TIER, CLAUDE_RESULT (cancelled: it reached its
 //          time limit), STUDIO
-//          (passed | failed | skipped: the project check's result, from the job output)
+//          (passed | failed | skipped | unsupported: the project check's result, from the job output)
 //
 // decision.json is written by the triage job and is printed as trusted Markdown: the
 // workflow verifies its hash before this script runs (accept-artifacts.sh). Every other
@@ -84,10 +84,13 @@ function whyNoPullRequest() {
     if (e.STUDIO === "failed") {
       out(`A fix was written${repair ? " and repaired once" : ""}, but the project does not pass UiPath's check with it:`);
       fenced(typeof studioReport === "string" && studioReport.trim() ? studioReport : "(no report: see the run log)");
+    } else if (e.STUDIO === "unsupported") {
+      out("A fix was written, but it changes a type of project that this Action cannot check, so it is not proposed:");
+      fenced(typeof studioReport === "string" && studioReport.trim() ? studioReport : "(no report: see the run log)");
     } else {
       out("A fix was written, but the project check did not finish, so nobody knows whether it works. See the run log.");
     }
-    out("The patch is in the run's `autofix` artifact (`fix.patch`).");
+    out(`The patch is in the run's \`${repair ? "autofix-repaired" : "autofix"}\` artifact (\`fix.patch\`).`);
     out();
   } else if (dx && !fix && (fixRun || (timedOut && dx.is_code_fix === true)) && e.STUDIO !== "passed" && e.STUDIO !== "skipped") {
     out("### Why there is no PR");

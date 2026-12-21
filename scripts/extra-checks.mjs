@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // What UiPath's validators do not look at, checked here.
-//   usage: extra-checks.mjs <kind> <agent folder | project file>      stdout: a JSON array of problems
+//   usage: extra-checks.mjs <kind> <agent or flow folder | project file>      stdout: a JSON array of problems
 //
 // - agent: the two copies an agent keeps of each prompt, `content` and the same text cut into
 //   `contentTokens`, must match. A fix that changes only one looks right and may change nothing.
@@ -8,7 +8,10 @@
 //   one has to be refreshed first, and the refresh silently rebuilds the tokens.
 // - api, bpmn, case: scripts and expressions must parse as JavaScript. `uip api-workflow
 //   validate` accepts a script with a syntax error. Nothing is run, only parsed.
-import { readFileSync } from "node:fs";
+// - flow: `=js:` expressions must parse. `uip maestro flow validate` fails on a script node that
+//   does not parse, but only warns about an expression in a field, with --strict-expressions
+//   too. That option turns type findings into errors, and a flow that works can have some.
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import vm from "node:vm";
 
@@ -43,21 +46,32 @@ const unescapeXml = (s) =>
   );
 
 /** Problems in one text value: `=js:<expression>` anywhere, `${ <expression> }` in API workflows. */
-function textProblem(value, where) {
-  const m = /^\s*=js:([\s\S]+)$/.exec(value) ?? /^\s*\$\{([\s\S]+)\}\s*$/.exec(value);
+function textProblem(value, where, templates) {
+  const m = /^\s*=js:([\s\S]+)$/.exec(value) ?? (templates ? /^\s*\$\{([\s\S]+)\}\s*$/.exec(value) : null);
   const error = m && syntaxError(m[1], true);
   return error ? [`${where}: expression has a JavaScript syntax error: ${error}`] : [];
 }
 
-export function scriptProblems(node, where = "") {
-  if (typeof node === "string") return textProblem(node, where || "/");
+/**
+ * Where a value sits. An item of a list is named by its `id` when it has one: a fix that adds a
+ * node then does not move the others, and an error that was there before keeps its text.
+ */
+const step = (list, k, v) => (Array.isArray(list) && typeof v?.id === "string" && v.id ? `[${v.id}]` : `/${k}`);
+
+/**
+ * `flow`: only `=js:` expressions, since the validator parses script nodes itself. The flow's
+ * `definitions` are the node types it uses, copied in, with placeholders such as `{nodeId}`.
+ */
+export function scriptProblems(node, where = "", flow = false) {
+  if (typeof node === "string") return textProblem(node, where || "/", !flow);
   if (!node || typeof node !== "object") return [];
   const own = [];
-  if (!Array.isArray(node) && typeof node.code === "string" && /^(js|javascript)$/i.test(node.language ?? "")) {
+  if (!flow && !Array.isArray(node) && typeof node.code === "string" && /^(js|javascript)$/i.test(node.language ?? "")) {
     const error = syntaxError(node.code, false);
     if (error) own.push(`${where}/code: script has a JavaScript syntax error: ${error}`);
   }
-  return [...own, ...Object.entries(node).flatMap(([k, v]) => scriptProblems(v, `${where}/${k}`))];
+  const definitions = (k) => flow && where === "" && k === "definitions";
+  return [...own, ...Object.entries(node).flatMap(([k, v]) => (definitions(k) ? [] : scriptProblems(v, where + step(node, k, v), flow)))];
 }
 
 /** In BPMN the expressions sit in attributes and in element text. */
@@ -69,14 +83,33 @@ export const xmlScriptProblems = (xml) =>
 
 const agentCheck = { file: "agent.json", problems: (text) => tokenProblems(JSON.parse(text)) };
 const jsonScripts = { problems: (text) => scriptProblems(JSON.parse(text)) };
-/** Kinds without an entry (flow, python) have nothing to add: their validators cover it. */
-const CHECKS = { agent: agentCheck, "inline-agent": agentCheck, api: jsonScripts, case: jsonScripts, bpmn: { problems: xmlScriptProblems } };
+/** A flow is checked as a folder: each .flow file in it. */
+const flowCheck = { files: (dir) => readdirSync(dir).filter((f) => f.endsWith(".flow")).sort(), problems: (text) => scriptProblems(JSON.parse(text), "", true) };
+/** Python has no entry: ruff covers it. */
+const CHECKS = { agent: agentCheck, "inline-agent": agentCheck, api: jsonScripts, case: jsonScripts, bpmn: { problems: xmlScriptProblems }, flow: flowCheck };
+
+const readText = (file) => readFileSync(file, "utf8").replace(/^\uFEFF/, "");
 
 export function extraChecks(kind, path) {
   const check = CHECKS[kind];
   if (!check) return [];
+  if (check.files) {
+    let files;
+    try {
+      files = check.files(path);
+    } catch {
+      return ["the project folder cannot be read"];
+    }
+    return files.flatMap((f) => {
+      try {
+        return check.problems(readText(join(path, f))).map((p) => `${f}: ${p}`);
+      } catch {
+        return [`${f} cannot be read`];
+      }
+    });
+  }
   try {
-    return check.problems(readFileSync(check.file ? join(path, check.file) : path, "utf8").replace(/^\uFEFF/, ""));
+    return check.problems(readText(check.file ? join(path, check.file) : path));
   } catch {
     return [`${check.file ?? "the project file"} cannot be read`];
   }
