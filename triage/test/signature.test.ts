@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { faultSignature, normalizeInfo } from "../src/signature.js";
+import { canonicalInfo, faultSignature, normalizeInfo } from "../src/signature.js";
 
 describe("fault signature", () => {
   it("ignores volatile tokens (ids, numbers, timestamps)", () => {
@@ -14,8 +14,8 @@ describe("fault signature", () => {
   });
 
   // The shape of a real fault (staging, 2026-11-23). `jobs get` returns it with CRLF line
-  // breaks; an Orchestrator webhook, which is where the flow gets the text from, sends it as
-  // one JSON-escaped line with a different head and tail.
+  // breaks, and so does the job's Info that the flow sends; an Orchestrator webhook, which an
+  // older caller may send, has it as one JSON-escaped line with a different head and tail.
   const JOBS_GET_INFO = [
     "Object reference not set to an instance of an object.",
     "",
@@ -35,6 +35,21 @@ describe("fault signature", () => {
     expect(normalizeInfo(JOBS_GET_INFO)).toBe(
       'system.nullreferenceexception: object reference not set to an instance of an object. at assign "normalize customer note" at sequence "process customer note" at main "main"',
     );
+  });
+
+  // A one-line message has no real line break, but a Windows path in it holds "\r" and "\n".
+  const B = "\\";
+  const missing = (file: string) => `System.IO.DirectoryNotFoundException: Could not find a part of the path "C:${B}Users${B}robot${B}new${B}${file}".`;
+
+  it("leaves a one-line message with a Windows path as it is", () => {
+    expect(canonicalInfo(missing("a.xlsx"))).toBe(missing("a.xlsx"));
+    expect(canonicalInfo(`Could not open C:${B}new${B}temp${B}out.txt`)).toBe(`Could not open C:${B}new${B}temp${B}out.txt`);
+    expect(faultSignature("P", missing("a.xlsx"))).not.toBe(faultSignature("P", missing("b.xlsx")));
+  });
+
+  it("reads a webhook fault that was cut in the middle of an escape", () => {
+    const escaped = webhookInfo(JOBS_GET_INFO);
+    for (const cut of [`${escaped}${B}`, `${escaped}${B}u00`]) expect(faultSignature("AutofixDemo", cut), cut.slice(-6)).toBe(faultSignature("AutofixDemo", JOBS_GET_INFO));
   });
 
   it("keeps HTTP status codes apart", () => {
