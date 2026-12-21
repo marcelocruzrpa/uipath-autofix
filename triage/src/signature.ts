@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 
 /**
  * The stable part of a UiPath fault text. The same fault arrives in two forms:
- * - `uip or jobs get` and `jobs list`: real CRLF line breaks;
- * - the job.faulted webhook, which is where the flow gets it: one line, JSON-escaped a
- *   second time (a literal backslash-r backslash-n for each line break, backslash-quote for
- *   each quote), and with a different first and last segment.
+ * - the job's `Info` in Orchestrator, which is what the flow sends: real CRLF line breaks;
+ * - the job.faulted webhook, which an older caller may send: one line, JSON-escaped a second
+ *   time (a literal backslash-r backslash-n for each line break, backslash-quote for each
+ *   quote), and with a different first and last segment.
  * Both carry the same exception line ("System.NullReferenceException: ..."), with the next line of
  * its message, and the same place: the workflow frames (`at Assign "Normalize Customer Note"`), or
  * in code the innermost function of the project. Those make the signature. A text with neither,
@@ -14,14 +14,7 @@ import { createHash } from "node:crypto";
  * The FaultTriage flow tells faults apart by the same parts (script_compare). Change both together.
  */
 export function canonicalInfo(info: string): string {
-  let text = info;
-  if (!text.includes("\n") && /\\r\\n|\\n/.test(text)) {
-    try {
-      text = JSON.parse(`"${text}"`) as string;
-    } catch {
-      text = text.replace(/\\r\\n|\\n|\\r/g, "\n").replace(/\\"/g, '"').replace(/\\\\/g, "\\");
-    }
-  }
+  const text = (!info.includes("\n") && webhookText(info)) || info;
   const lines = text.split(/\r?\n/);
   const first = lines.findIndex((l) => /^\s*[A-Za-z_][\w.`]*(Exception|Error)\b[^:]*:/.test(l));
   const activities = lines.filter((l) => /^\s*at [^\s"(][^"(]*".*"\s*$/.test(l));
@@ -39,6 +32,26 @@ export function canonicalInfo(info: string): string {
     .map((l) => l.replace(/\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi, "<id>").replace(/\b(?=[A-Za-z_]*\d[\d_]*[A-Za-z][A-Za-z_]*\d)\w{8,}\b/g, "<id>"));
   // That line comes last: a long one must not push the activities out of what is compared.
   return [...code, lines[first], ...activities, ...next].join("\n");
+}
+
+/**
+ * The text of a fault in the webhook's escaped form, or null. A one-line message that holds a
+ * Windows path ("C:\Users\robot\new") has the same backslash-r and backslash-n, so the text
+ * counts as escaped only when it reads as a JSON string and then holds a stack frame. A caller
+ * may cut a long text in the middle of an escape: that escape is dropped.
+ */
+function webhookText(text: string): string | null {
+  if (!/\\n/.test(text)) return null;
+  for (const candidate of [text, text.replace(/\\(u[0-9a-fA-F]{0,3})?$/, "")]) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(`"${candidate}"`);
+    } catch {
+      continue;
+    }
+    return typeof parsed === "string" && /^\s*(at \S|File ")/m.test(parsed) ? parsed : null;
+  }
+  return null;
 }
 
 /**
